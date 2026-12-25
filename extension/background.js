@@ -1,0 +1,212 @@
+/*
+ * Holds settings and the activity log, and closes unwanted tabs that got past
+ * the page. Everything stays on this device: there are no network requests.
+ */
+importScripts('core.js');
+const C = globalThis.__clickGuardCore;
+
+const DEFAULTS = { defaultMode: 'balanced', sites: {}, allow: {}, notices: true, recordErrors: true };
+const LOG_MAX = 500;
+const ITEMS_MAX = 60;
+const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
+
+// Page scripts' helpers may not read storage directly, only through this worker.
+chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
+
+// One change at a time, so simultaneous reports cannot overwrite each other.
+let queue = Promise.resolve();
+const locked = (fn) => { const run = queue.then(fn); queue = run.catch((e) => console.error('ClickGuard', e)); return run; };
+
+/* ---------- Settings ---------- */
+const getSettings = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get('settings')).settings });
+const modeOf = (s, site) => own(s.sites, site) ?? s.defaultMode;
+const grants = new Map(); // tabId -> time until which one pop-up is allowed
+
+async function configFor(tab) {
+  const s = await getSettings();
+  const topSite = C.siteOfUrl(tab?.url);
+  return { mode: topSite ? modeOf(s, topSite) : 'off', allow: own(s.allow, topSite) ?? [], topSite, grantUntil: grants.get(tab?.id) ?? 0 };
+}
+const post = (tabId, msg, opt) => chrome.tabs.sendMessage(tabId, msg, opt).catch(() => null);
+
+async function refreshTab(tab) {
+  const cfg = await configFor(tab);
+  if (!cfg.topSite) return;
+  post(tab.id, { type: 'config', cfg });
+  await badge(tab.id, cfg.mode);
+}
+const refreshAll = async () => { for (const tab of await chrome.tabs.query({})) await refreshTab(tab); };
+
+const changeSettings = (fn) => locked(async () => {
+  const s = await getSettings();
+  fn(s);
+  await chrome.storage.local.set({ settings: s });
+  await refreshAll();
+});
+
+/* ---------- What happened in each tab ---------- */
+const tabKey = (id) => `tab:${id}`;
+const emptyTab = () => ({ blocked: 0, items: [] });
+const getTab = async (id) => (await chrome.storage.session.get(tabKey(id)))[tabKey(id)] ?? emptyTab();
+
+async function badge(tabId, mode) {
+  const { blocked } = await getTab(tabId);
+  const text = mode === 'off' ? 'off' : blocked ? (blocked > 99 ? '99+' : String(blocked)) : '';
+  await Promise.all([
+    chrome.action.setBadgeText({ tabId, text }),
+    chrome.action.setBadgeBackgroundColor({ tabId, color: mode === 'off' ? '#6b7672' : '#b3321f' }),
+    chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' }),
+    chrome.action.setTitle({ tabId, title: mode === 'off' ? 'ClickGuard is off for this website' : `ClickGuard: ${blocked} blocked on this page` }),
+  ]).catch(() => {}); // tab already closed
+}
+
+/** Add to a list, or raise the count when the same thing happened before. */
+function merge(list, item, max) {
+  const i = list.findIndex((x) => x.kind === item.kind && x.code === item.code && x.site === item.site && x.dest === item.dest && x.text === item.text);
+  const old = i >= 0 ? list.splice(i, 1)[0] : null;
+  const next = { ...item, id: old?.id ?? item.id, count: (old?.count ?? 0) + 1 };
+  list.unshift(next);
+  list.length = Math.min(list.length, max);
+  return next;
+}
+
+const KINDS = { popup: C.REASONS, redirect: C.REASONS, error: C.ERRORS, security: C.ISSUES };
+
+const record = (tab, { kind, code, url, text }) => locked(async () => {
+  if (!Object.hasOwn(KINDS, kind) || !Object.hasOwn(KINDS[kind], code)) return;
+  const s = await getSettings();
+  const site = C.siteOfUrl(tab.url);
+  const mode = modeOf(s, site);
+  if (!site || mode === 'off' || (kind === 'error' && !s.recordErrors)) return;
+
+  const item = { id: crypto.randomUUID(), time: Date.now(), kind, code, site, dest: C.cleanUrl(url), text: C.cleanText(text) };
+  const blocked = kind === 'popup' || kind === 'redirect';
+
+  const state = await getTab(tab.id);
+  if (blocked) state.blocked++;
+  // The full address is needed for "Open once". It is kept in memory only.
+  const shown = merge(state.items, { ...item, full: blocked && C.isWeb(C.parse(url)) ? String(url).slice(0, 4000) : '' }, ITEMS_MAX);
+  await chrome.storage.session.set({ [tabKey(tab.id)]: state });
+
+  if (!tab.incognito) { // nothing from private windows is written to disk
+    const { log = [] } = await chrome.storage.local.get('log');
+    merge(log, item, LOG_MAX);
+    await chrome.storage.local.set({ log });
+  }
+  if (blocked) {
+    await badge(tab.id, mode);
+    if (s.notices) post(tab.id, { type: 'notice', id: shown.id, code, dest: item.dest, count: shown.count, canOpen: !!shown.full }, { frameId: 0 });
+  }
+});
+
+/* ---------- Second check: tabs that did open ---------- */
+const watched = new Map(); // new tabId -> { source, until }
+
+async function closeTab(tabId, source, code, url) {
+  watched.delete(tabId);
+  await chrome.tabs.remove(tabId).catch(() => {});
+  await record(source, { kind: 'popup', code, url });
+}
+
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async (d) => {
+  const source = await chrome.tabs.get(d.sourceTabId).catch(() => null);
+  if (!source) return;
+  const cfg = await configFor(source);
+  if (cfg.mode === 'off') return;
+  const ask = (frameId) => post(source.id, { type: 'verify', url: d.url, cfg }, { frameId });
+  const verdict = (await ask(d.sourceFrameId)) ?? (d.sourceFrameId ? await ask(0) : null);
+  grants.delete(source.id);
+  if (verdict?.code) return closeTab(d.tabId, source, verdict.code, d.url);
+  watched.set(d.tabId, { source, until: Date.now() + 10000 });
+});
+
+// Pop-ups often start blank or harmless and then jump to an ad.
+chrome.webNavigation.onCommitted.addListener(async (d) => {
+  if (d.frameId !== 0) return;
+  const w = watched.get(d.tabId);
+  if (!w) return;
+  if (Date.now() > w.until) { watched.delete(d.tabId); return; }
+  const cfg = await configFor(w.source);
+  const code = C.decideRedirect({ mode: cfg.mode, url: d.url, topSite: cfg.topSite, allow: cfg.allow, gesture: null });
+  if (code) await closeTab(d.tabId, w.source, code, d.url);
+});
+
+chrome.tabs.onRemoved.addListener((id) => {
+  watched.delete(id); grants.delete(id);
+  locked(() => chrome.storage.session.remove(tabKey(id)));
+});
+
+/* ---------- Messages ---------- */
+const validSite = (s) => typeof s === 'string' && s.length <= 253 && C.siteOf(s) === s && /^[a-z0-9.\-[\]:]+$/.test(s);
+
+// Allowed from web pages' content scripts. They can only refer to pop-ups this
+// worker recorded itself, never supply an address or change settings.
+const fromPage = {
+  async hello(_msg, sender) {
+    // Queue the reset before anything else so it runs ahead of this page's reports,
+    // but do not make the page wait for it.
+    const reset = sender.frameId === 0 && locked(() => chrome.storage.session.remove(tabKey(sender.tab.id)));
+    const cfg = await configFor(sender.tab);
+    if (reset) reset.then(() => badge(sender.tab.id, cfg.mode));
+    return cfg;
+  },
+  report: (msg, sender) => record(sender.tab, msg),
+  act: (msg, sender) => (sender.frameId === 0 ? act(msg, sender.tab) : null),
+};
+
+async function act({ action, id }, tab) {
+  const item = (await getTab(tab.id)).items.find((x) => x.id === id);
+  if (!item) return;
+  if (action === 'grant') { grants.set(tab.id, Date.now() + 15000); return refreshTab(tab); }
+  if (!item.full) return;
+  if (action === 'always') {
+    const dest = C.siteOfUrl(item.full);
+    await changeSettings((s) => { s.allow = { ...s.allow, [item.site]: [...new Set([...(own(s.allow, item.site) ?? []), dest])] }; });
+  }
+  if (action === 'open' || action === 'always') {
+    await chrome.tabs.create({ url: item.full, windowId: tab.windowId, index: tab.index + 1, openerTabId: tab.id });
+  }
+}
+
+// Allowed only from ClickGuard's own pages.
+const fromUI = {
+  async getTab({ tabId }) {
+    const tab = await chrome.tabs.get(tabId);
+    const cfg = await configFor(tab);
+    return { site: cfg.topSite, mode: cfg.mode, ...(await getTab(tabId)) };
+  },
+  async getAll() {
+    const { log = [] } = await chrome.storage.local.get('log');
+    return { settings: await getSettings(), log };
+  },
+  async setSite({ site, mode }) {
+    if (!validSite(site) || !(mode === null || C.MODES.includes(mode))) throw new Error('Invalid website or level');
+    await changeSettings((s) => { s.sites = { ...s.sites }; if (mode === null) delete s.sites[site]; else s.sites[site] = mode; });
+  },
+  async removeAllow({ site, dest }) {
+    await changeSettings((s) => {
+      const left = (own(s.allow, site) ?? []).filter((d) => d !== dest);
+      s.allow = { ...s.allow };
+      if (left.length) s.allow[site] = left; else delete s.allow[site];
+    });
+  },
+  async setGeneral({ defaultMode, notices, recordErrors }) {
+    await changeSettings((s) => {
+      if (C.MODES.includes(defaultMode)) s.defaultMode = defaultMode;
+      if (typeof notices === 'boolean') s.notices = notices;
+      if (typeof recordErrors === 'boolean') s.recordErrors = recordErrors;
+    });
+  },
+  clearLog: () => locked(() => chrome.storage.local.remove('log')),
+  act: async (msg) => act(msg, await chrome.tabs.get(msg.tabId)),
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || typeof msg?.type !== 'string') return;
+  const isUI = sender.url?.startsWith(chrome.runtime.getURL('ui/'));
+  const handlers = isUI ? fromUI : sender.tab ? fromPage : {};
+  const handler = own(handlers, msg.type);
+  if (!handler) return;
+  Promise.resolve(handler(msg, sender)).then((r) => reply(r ?? null), (e) => { console.error('ClickGuard', e); reply(null); });
+  return true;
+});

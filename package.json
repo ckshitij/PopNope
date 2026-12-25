@@ -1,0 +1,13 @@
+{
+  "name": "clickguard",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "sync": "cp extension/core.js extension/core.page.js",
+    "test": "node --test tests/core.test.js",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "devDependencies": { "playwright": "^1.50.0" }
+}

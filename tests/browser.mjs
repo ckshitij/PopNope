@@ -1,0 +1,246 @@
+// Loads the real extension in Chromium and clicks through hostile and normal pages.
+// All *.test names (and ad domains) are answered by a local server; nothing goes online.
+// Set CLICKGUARD_CHROME to use a specific Chromium, and SHOTS to a folder for screenshots.
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+// Checks do not depend on each other, so they are shared between a few browsers,
+// each with its own profile and server.
+const GROUPS = 4;
+const group = process.env.GROUP;
+if (group === undefined) {
+  const runs = Array.from({ length: GROUPS }, (_, i) => new Promise((done) => {
+    let out = '';
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, GROUP: String(i) } });
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out += d; });
+    child.on('close', (code) => { process.stdout.write(out); done(code); });
+  }));
+  const bad = (await Promise.all(runs)).filter((code) => code !== 0).length;
+  console.log(bad ? `\n${bad} of ${GROUPS} groups failed` : '\nAll passed');
+  process.exit(bad ? 1 : 0);
+}
+
+const ext = path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension');
+const base = '<!doctype html><title>t</title><body style="margin:0;height:900px"><h1>Test page</h1><p id=text>Some text</p>';
+const pages = {
+  '/hijack': `${base}<button id=b>Play</button><script>document.addEventListener('click',()=>{window.r=window.open('http://other.test/ad?secret=1')})</script>`,
+  '/mousedown': `${base}<script>addEventListener('mousedown',()=>window.open('http://other.test/ad'),true)</script>`,
+  '/overlay': `${base}<button id=b onclick="window.hit=1">Real button</button><a id=o href="http://other.test/ad" target=_blank style="position:fixed;inset:0;z-index:9"></a>`,
+  '/synthetic': `${base}<script>onclick=()=>{const a=document.createElement('a');a.href='http://other.test/ad';a.target='_blank';a.click();const c=document.createElement('a');c.href='http://other.test/ad2';c.target='_blank';c.dispatchEvent(new MouseEvent('click',{bubbles:true}))}</script>`,
+  '/cleanframe': `${base}<script>onclick=()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.open('http://other.test/ad')}</script>`,
+  '/tamper': `${base}<script>window.sawCore='__clickGuardCore' in window;document.addEventListener('cg-hello',e=>window.leak=e.detail);document.dispatchEvent(new CustomEvent('cg-ready'));onclick=()=>window.open('http://other.test/ad')</script>`,
+  '/tabunder': `${base}<button id=b onclick="window.open('/plain');location.href='http://other.test/ad'">Go</button>`,
+  '/blank': `${base}<button id=b onclick="const w=window.open('');setTimeout(()=>{w.location='http://popads.net/x'},300)">Go</button>`,
+  '/good': `${base}<a id=l href="http://other.test/article" target=_blank>Article</a> <a id=same href="http://other.test/article">Same tab</a>
+    <button id=b onclick="window.open('/plain')">Help</button> <button id=s onclick="window.open('http://accounts.google.com/login','s','width=400,height=400')">Sign in</button>
+    <button id=x onclick="window.open('http://other.test/docs')">Docs</button><form action="/plain" target=_blank><button id=f>Send</button></form>`,
+  '/adlink': `${base}<a id=l href="http://click.popads.net/x">Download</a>`,
+  '/issues': `${base}<form action="http://other.test/login"><input type=password></form><img src="/missing.png"><script>setTimeout(()=>{throw new Error('broke http://a.test/x?token=abc <img src=x>')},50);Promise.reject(new Error('nope'))</script>`,
+  '/plain': base,
+};
+const server = http.createServer((q, r) => {
+  const p = q.url.split('?')[0];
+  r.writeHead(p === '/missing.png' ? 404 : 200, { 'content-type': 'text/html' }).end(pages[p] ?? base);
+});
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'clickguard-'));
+const ctx = await chromium.launchPersistentContext(profile, {
+  executablePath: process.env.CLICKGUARD_CHROME || undefined, headless: false, viewport: { width: 1000, height: 700 },
+  args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable',
+    `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`],
+});
+const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+const id = new URL(sw.url()).host;
+const swErrors = [];
+sw.on('console', (m) => m.type() === 'error' && swErrors.push(m.text()));
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const home = ctx.pages()[0];
+
+const ui = await ctx.newPage();
+await ui.goto(`chrome-extension://${id}/ui/options.html`);
+const ask = (type, data) => ui.evaluate(([t, d]) => chrome.runtime.sendMessage({ type: t, ...d }), [type, data]);
+const codes = async () => (await ask('getAll')).log.map((i) => i.code);
+/** Wait until something becomes true, then return how long it took. */
+async function until(what, fn, ms = 4000) {
+  const start = Date.now();
+  while (!(await fn())) {
+    if (Date.now() - start > ms) assert.fail(`timed out waiting for ${what}; log: ${await codes()}; tabs: ${ctx.pages().map((x) => x.url())}`);
+    await wait(40);
+  }
+}
+const recorded = (code) => until(`"${code}" in the log`, async () => (await codes()).includes(code));
+
+async function visit(p, site = 'site.test') {
+  for (const x of ctx.pages()) if (x !== ui && x !== home) await x.close();
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(`http://${site}${p}`);
+  await wait(250);
+  return page;
+}
+const others = (page) => ctx.pages().filter((x) => x !== ui && x !== home && x !== page).map((x) => x.url());
+
+let failed = 0;
+let index = 0;
+async function check(name, fn, everyGroup = false) {
+  if (!everyGroup && index++ % GROUPS !== Number(group)) return;
+  const start = Date.now();
+  try {
+    if (!everyGroup) await reset();
+    await fn(); console.log('ok   ', name, `(${Date.now() - start} ms)`); } catch (e) { failed++; console.log('FAIL ', name, `(${Date.now() - start} ms)`, '\n      ', e.message.split('\n').slice(0, 8).join('\n       ')); }
+}
+async function reset() {
+  const { settings } = await ask('getAll');
+  for (const site of Object.keys(settings.sites)) await ask('setSite', { site, mode: null });
+  for (const [site, list] of Object.entries(settings.allow)) for (const dest of list) await ask('removeAllow', { site, dest });
+  await ask('clearLog');
+}
+async function blocked(p, code, act = (x) => x.click('#text')) {
+  await ask('clearLog');
+  const page = await visit(p);
+  await act(page);
+  await recorded(code);
+  await wait(400); // long enough for a tab that slipped through to show up
+  assert.deepEqual(others(page), [], 'a new tab stayed open');
+  assert.match(page.url(), /^http:\/\/site\.test/);
+  return page;
+}
+async function opens(p, sel, url, opt) {
+  const page = await visit(p);
+  await page.click(sel, opt);
+  await until('a new tab', () => url.test(others(page)[0]));
+  await wait(400); // it must also stay open
+  assert.equal(others(page).length, 1);
+}
+
+await check('blocks a click-anywhere pop-up', async () => {
+  const page = await blocked('/hijack', 'not-a-button');
+  assert.equal(await page.evaluate(() => window.r), null);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notice.png` });
+});
+await check('blocks it on a real button too', () => blocked('/hijack', 'page-wide', (p) => p.click('#b')));
+await check('blocks a pop-up on mouse down', () => blocked('/mousedown', 'not-a-button'));
+await check('blocks an invisible link, then the real button works', async () => {
+  const page = await blocked('/overlay', 'overlay', async (p) => p.mouse.click(30, 120));
+  await page.click('#b', { timeout: 2000 });
+  assert.equal(await page.evaluate(() => window.hit), 1);
+});
+await check('blocks links clicked by scripts', () => blocked('/synthetic', 'not-a-button'));
+await check('closes a pop-up opened through a fresh iframe', () => blocked('/cleanframe', 'no-click'));
+await check('page cannot find or switch off the guard', async () => {
+  const page = await blocked('/tamper', 'not-a-button');
+  assert.deepEqual(await page.evaluate(() => [window.sawCore, window.leak]), [false, undefined]);
+});
+await check('blocks a known ad link', () => blocked('/adlink', 'ad-network', (p) => p.click('#l')));
+await check('closes a blank pop-up that turns into an ad', () => blocked('/blank', 'ad-network', (p) => p.click('#b')));
+await check('stops the original tab being redirected', async () => {
+  const page = await visit('/tabunder');
+  await page.click('#b');
+  await recorded('tab-under');
+  assert.match(page.url(), /site\.test\/tabunder/);
+});
+
+await check('opens a normal new-tab link', () => opens('/good', '#l', /other\.test\/article/));
+await check('opens a link with Cmd/Ctrl-click', () => opens('/good', '#same', /other\.test\/article/, { modifiers: ['ControlOrMeta'] }));
+await check('opens a link with middle click', () => opens('/good', '#same', /other\.test\/article/, { button: 'middle' }));
+await check('opens a same-site window from a button', () => opens('/good', '#b', /site\.test\/plain/));
+await check('opens another site from a button', () => opens('/good', '#x', /other\.test\/docs/));
+await check('opens a sign-in window', () => opens('/good', '#s', /accounts\.google\.com/));
+await check('opens a form in a new tab', () => opens('/good', '#f', /site\.test\/plain/));
+await check('follows a normal link in the same tab', async () => {
+  const page = await visit('/good'); await page.click('#same'); await wait(500);
+  assert.match(page.url(), /other\.test\/article/);
+});
+
+await check('strict blocks buttons but not links or sign-in', async () => {
+  await ask('setSite', { site: 'site.test', mode: 'strict' });
+  await blocked('/good', 'strict', (p) => p.click('#x'));
+  await opens('/good', '#l', /other\.test/);
+  await opens('/good', '#s', /accounts\.google\.com/);
+});
+await check('off lets everything through and records nothing, for that website only', async () => {
+  await ask('setSite', { site: 'site.test', mode: 'off' });
+  await ask('clearLog');
+  await opens('/hijack', '#text', /other\.test/);
+  assert.deepEqual((await ask('getAll')).log.filter((i) => i.site === 'site.test'), []);
+  const page = await visit('/hijack', 'another.test');
+  await page.click('#text'); await wait(600);
+  assert.deepEqual(others(page), []);
+  await ask('setSite', { site: 'site.test', mode: null });
+});
+await check('turning a website off works without a reload', async () => {
+  const page = await visit('/hijack');
+  await ask('setSite', { site: 'site.test', mode: 'off' }); await wait(200);
+  await page.click('#text');
+  await until('a new tab', () => others(page).length === 1);
+  await ask('setSite', { site: 'site.test', mode: null });
+});
+
+const pressNotice = async (page, dx) => { const { width, height } = page.viewportSize(); await page.mouse.click(width - 16 - 340 + dx, height - 16 - 30); await until('a new tab', () => /other/.test(others(page)[0])); };
+await check('"Open once" opens only that pop-up, and the page never sees the click', async () => {
+  const page = await blocked('/hijack', 'not-a-button');
+  await page.evaluate(() => { window.clicks = 0; addEventListener('click', () => window.clicks++, true); });
+  await pressNotice(page, 55);
+  assert.deepEqual(others(page), ['http://other.test/ad?secret=1']);
+  assert.equal(await page.evaluate(() => window.clicks), 0);
+});
+await check('"Always allow here" is remembered', async () => {
+  const page = await blocked('/hijack', 'not-a-button');
+  await pressNotice(page, 180);
+  assert.deepEqual((await ask('getAll')).settings.allow, { 'site.test': ['other.test'] });
+  await opens('/hijack', '#text', /other\.test/);
+  await ask('removeAllow', { site: 'site.test', dest: 'other.test' });
+});
+
+await check('records errors and security concerns without private details', async () => {
+  await ask('clearLog');
+  await visit('/issues');
+  for (const code of ['cross-form', 'http-password', 'js', 'promise', 'resource']) await recorded(code);
+  const { log } = await ask('getAll');
+  assert.deepEqual(log.map((i) => i.code).sort(), ['cross-form', 'http-password', 'js', 'promise', 'resource']);
+  assert.ok(!JSON.stringify(log).includes('token'));
+});
+await check('rejects invalid settings', async () => {
+  await ask('setSite', { site: '__proto__', mode: 'off' });
+  await ask('setSite', { site: 'x.test', mode: 'nonsense' });
+  const { sites } = (await ask('getAll')).settings;
+  assert.deepEqual(Object.keys(sites), []);
+});
+
+await check('panel and settings page show the right things', async () => {
+  const page = await visit('/hijack');
+  await page.click('#text'); await wait(500);
+  const panel = await ctx.newPage();
+  await panel.setViewportSize({ width: 360, height: 560 });
+  // Opened as a tab here, so tell it which tab is the active one.
+  await panel.addInitScript(() => { const q = chrome.tabs.query.bind(chrome.tabs); chrome.tabs.query = async (o) => (o.active ? (await q({})).filter((t) => t.url?.startsWith('http://site.test')) : q(o)); });
+  const errs = []; for (const x of [panel, ui]) x.on('pageerror', (e) => errs.push(e.message));
+  await panel.goto(`chrome-extension://${id}/ui/popup.html`); await wait(400);
+  assert.equal(await panel.textContent('#site'), 'site.test');
+  assert.equal(await panel.isVisible('#reload'), false);
+  assert.match(await panel.textContent('#t-blocked'), /^1 Blocked/);
+  const shot = (p, n, o) => process.env.SHOTS && p.screenshot({ path: `${process.env.SHOTS}/${n}.png`, ...o });
+  await shot(panel, 'panel');
+  await panel.click('#t-security'); assert.match(await panel.textContent('#list'), /not encrypted/);
+  await panel.emulateMedia({ colorScheme: 'dark' }); await shot(panel, 'panel-dark');
+  await panel.click('#on'); await wait(400);
+  assert.equal((await ask('getAll')).settings.sites['site.test'], 'off');
+  await shot(panel, 'panel-off');
+  await ui.fill('#addSite', 'https://www.example.co.uk/page'); await ui.click('#add button'); await wait(300);
+  assert.match(await ui.textContent('#sites'), /example\.co\.uk/);
+  await shot(ui, 'settings', { fullPage: true });
+  assert.deepEqual(errs, []);
+});
+await check('background worker logged no errors', () => assert.deepEqual(swErrors.filter((e) => !e.includes('Invalid website')), []), true);
+
+await ctx.close();
+server.close();
+fs.rmSync(profile, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);

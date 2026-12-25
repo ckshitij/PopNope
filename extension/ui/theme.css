@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f7f6; --card: #ffffff; --ink: #18211f; --soft: #52605b; --line: #d5dedb;
+  --on: #0b6b57; --on-ink: #ffffff; --on-soft: #dff0eb; --off: #6b7672;
+  --high: #a32a18; --medium: #865400; --hover: #ebf1ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131917; --card: #1b2321; --ink: #e8efec; --soft: #a5b3ae; --line: #33403c;
+    --on: #6fd3b8; --on-ink: #0c1f1a; --on-soft: #1d3a32; --off: #93a09b;
+    --high: #ff9c8a; --medium: #f0bd68; --hover: #26302d;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, select, input { font: inherit; color: inherit; }
+button, select, input[type=text], input[type=search] { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+button { font-weight: 600; cursor: pointer; }
+button:hover { background: var(--hover); }
+button.primary { background: var(--on); color: var(--on-ink); border-color: var(--on); }
+button.plain { border: 0; background: none; padding: 0 8px; color: var(--on); }
+button.plain:hover { background: var(--hover); }
+:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+
+.switch { appearance: none; flex: none; width: 52px; height: 30px; margin: 0; border-radius: 15px; background: var(--off); position: relative; cursor: pointer; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--card); transition: transform .15s; }
+.switch:checked { background: var(--on); }
+.switch:checked::after { transform: translateX(22px); }
+
+.item { padding: 12px 0; border-top: 1px solid var(--line); }
+.item:first-child { border-top: 0; }
+.item .top { display: flex; gap: 8px; align-items: baseline; }
+.item h3 { flex: 1; font-size: 14px; font-weight: 650; }
+.item time { color: var(--soft); font-size: 12px; white-space: nowrap; }
+.item p { color: var(--soft); font-size: 13px; }
+.item .dest { overflow-wrap: anywhere; color: var(--ink); }
+.item.high h3 { color: var(--high); }
+.item.medium h3 { color: var(--medium); }
+.item .acts { display: flex; gap: 8px; margin-top: 8px; }
+.empty { padding: 20px 0; color: var(--soft); text-align: center; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

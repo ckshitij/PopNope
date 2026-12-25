@@ -1,0 +1,27 @@
+body { width: 360px; }
+header { display: flex; align-items: center; gap: 8px; padding: 12px 8px 8px 16px; }
+h1 { flex: 1; font-size: 15px; font-weight: 700; }
+main { padding: 0 12px 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.card.on { background: var(--on-soft); border-color: transparent; }
+.site { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.names { flex: 1; min-width: 0; }
+.names strong { display: block; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+#status { color: var(--soft); }
+fieldset { border: 0; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+legend { padding: 0 0 6px; font-weight: 600; font-size: 13px; }
+fieldset label { position: relative; }
+fieldset input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+fieldset span { display: grid; place-items: center; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-weight: 600; }
+fieldset input:checked + span { border-color: var(--on); background: var(--on); color: var(--on-ink); }
+fieldset input:focus-visible + span { outline: 2px solid var(--on); outline-offset: 2px; }
+#hint { grid-column: 1 / -1; font-size: 13px; color: var(--soft); }
+.reload { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+#found { margin-top: 12px; }
+[role=tablist] { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
+[role=tab] { border: 0; border-radius: 8px 8px 0 0; background: none; padding: 0 4px; min-height: 40px; color: var(--soft); border-bottom: 3px solid transparent; }
+[role=tab] b { font-variant-numeric: tabular-nums; color: var(--ink); }
+[role=tab][aria-selected=true] { color: var(--ink); border-bottom-color: var(--on); }
+#panel { max-height: 250px; overflow-y: auto; padding: 0 4px; }
+#panel button { min-height: 30px; font-size: 13px; }
+#none { padding: 24px; }

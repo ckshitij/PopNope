@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ClickGuard settings</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<header>
+  <img src="../icons/48.png" width="32" height="32" alt="">
+  <h1>ClickGuard settings</h1>
+</header>
+<main>
+  <section>
+    <h2>General</h2>
+    <label class="line"><span><strong>New websites</strong><small id="defaultHint"></small></span>
+      <select id="defaultMode">
+        <option value="balanced">Balanced</option>
+        <option value="strict">Strict</option>
+        <option value="off">Off</option>
+      </select></label>
+    <label class="line"><span><strong>Show a notice when something is blocked</strong><small>Appears in the corner of the page, with a button to open it anyway.</small></span>
+      <input id="notices" class="switch" type="checkbox" role="switch"></label>
+    <label class="line"><span><strong>Record page errors</strong><small>Failed scripts and files on protected websites.</small></span>
+      <input id="recordErrors" class="switch" type="checkbox" role="switch"></label>
+  </section>
+
+  <section>
+    <h2>Websites</h2>
+    <p class="lead">Websites with their own level. Everything else uses the level for new websites.</p>
+    <form id="add">
+      <input id="addSite" type="text" placeholder="example.com" aria-label="Website address" autocomplete="off" spellcheck="false">
+      <select id="addMode" aria-label="Protection level">
+        <option value="off">Off</option>
+        <option value="balanced">Balanced</option>
+        <option value="strict">Strict</option>
+      </select>
+      <button class="primary">Add website</button>
+      <p id="addError" role="alert"></p>
+    </form>
+    <ul id="sites"></ul>
+    <p id="noSites" class="empty">No websites added. You can also set a level from the ClickGuard button while visiting a website.</p>
+    <div id="allowBox">
+      <h3>Allowed pop-ups</h3>
+      <ul id="allow"></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <p class="lead">The latest 500 entries. Private windows are never recorded here.</p>
+    <div class="tools">
+      <select id="filter" aria-label="Type">
+        <option value="">Everything</option>
+        <option value="blocked">Blocked</option>
+        <option value="security">Security</option>
+        <option value="errors">Errors</option>
+      </select>
+      <input id="search" type="search" placeholder="Search by website or address" aria-label="Search activity">
+      <button id="export">Export</button>
+      <button id="clear">Clear activity</button>
+    </div>
+    <ul id="log"></ul>
+    <p id="noLog" class="empty"></p>
+    <button id="more">Show more</button>
+  </section>
+
+  <section>
+    <h2>Privacy</h2>
+    <p>Everything stays on this computer. ClickGuard sends nothing anywhere, never reads what you type, and removes the part of an address after “?” or “#” before saving it, because that part can hold private details.</p>
+    <p>Chrome asks for access to all websites because ClickGuard has to be on a page before its first click. On websites you turn off, it lets everything through and records nothing.</p>
+  </section>
+</main>
+<script src="../core.js"></script>
+<script src="shared.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

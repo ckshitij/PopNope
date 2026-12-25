@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ClickGuard</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="../icons/32.png" width="22" height="22" alt="">
+  <h1>ClickGuard</h1>
+  <button id="settings" class="plain">Settings</button>
+</header>
+
+<main id="main" hidden>
+  <section id="card" class="card">
+    <label class="site">
+      <span class="names"><strong id="site"></strong><span id="status"></span></span>
+      <input id="on" class="switch" type="checkbox" role="switch" aria-describedby="status">
+    </label>
+    <fieldset id="levels">
+      <legend>Protection level</legend>
+      <label><input type="radio" name="mode" value="balanced"><span>Balanced</span></label>
+      <label><input type="radio" name="mode" value="strict"><span>Strict</span></label>
+      <p id="hint"></p>
+    </fieldset>
+  </section>
+
+  <p id="reload" class="card reload" hidden><span>Reload this page to start protection.</span><button id="reloadBtn" class="primary">Reload</button></p>
+
+  <section id="found">
+    <div role="tablist" aria-label="Found on this page">
+      <button role="tab" id="t-blocked" aria-controls="panel"><b></b> Blocked</button>
+      <button role="tab" id="t-security" aria-controls="panel"><b></b> Security</button>
+      <button role="tab" id="t-errors" aria-controls="panel"><b></b> Errors</button>
+    </div>
+    <div id="panel" role="tabpanel" tabindex="0">
+      <ul id="list"></ul>
+      <p id="empty" class="empty"></p>
+    </div>
+  </section>
+</main>
+<p id="none" class="empty" hidden>ClickGuard works on regular websites. Chrome does not let extensions run on this page.</p>
+
+<script src="../core.js"></script>
+<script src="shared.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
