@@ -64,11 +64,10 @@ const pages = {
       const r = new i.AdsRequest(); r.adTagUrl = 'http://x.test'; r.setAdWillAutoPlay(true); l.requestAds(r); }</script>`,
   '/plain': base,
 };
-const hosts = [];
 const server = http.createServer((q, r) => {
-  hosts.push(q.headers.host);
   const p = q.url.split('?')[0];
-  r.writeHead(p === '/missing.png' ? 404 : 200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(pages[p] ?? (p.endsWith('.js') ? '' : base));
+  r.writeHead(p === '/missing.png' ? 404 : 200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html', 'cache-control': 'no-store' })
+    .end(pages[p] ?? (p.endsWith('.js') ? '(window.ran ??= []).push(document.currentScript.src)' : base));
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 
@@ -293,12 +292,13 @@ await check('turning a website off and on keeps its level', async () => {
   assert.equal((await ask('getAll')).settings.sites['site.test'], 'strict');
 });
 
+// Judge by which scripts ran, not by requests: Chrome may reuse a file it already has.
 const loads = async (site) => {
-  hosts.length = 0;
   const page = await visit('/video', site);
   await wait(300);
-  assert.ok(hosts.includes('cdn.other.test'), 'an ordinary file must load');
-  return { ad: hosts.includes('cdn.teads.tv'), started: await page.evaluate(() => window.started) };
+  const { ran, started } = await page.evaluate(() => ({ ran: String(window.ran), started: window.started }));
+  assert.match(ran, /cdn\.other\.test/, 'an ordinary script must run');
+  return { ad: ran.includes('teads.tv'), started };
 };
 await check('blocks video ads and lets the player start', async () => {
   assert.deepEqual(await loads(), { ad: false, started: 1009 });
@@ -320,6 +320,14 @@ await check('video ad blocking follows each website and the general settings', a
   await ask('setGeneral', { defaultMode: 'balanced', blockVideoAds: false });
   await ask('setSite', { site: 'site.test', mode: null });
   assert.equal((await loads()).ad, true, 'video ads allowed everywhere');
+});
+await check('switching a website off and on always applies to the next load', async () => {
+  for (let i = 0; i < 5; i++) {
+    await ask('setSite', { site: 'site.test', mode: 'off' });
+    assert.equal((await loads()).ad, true, `off, round ${i}`);
+    await ask('setSite', { site: 'site.test', mode: 'on' });
+    assert.equal((await loads()).ad, false, `on, round ${i}`);
+  }
 });
 await check('video ad rules match only what they should', async () => {
   const outcome = (url, initiator = 'https://site.test', type = 'script') => sw.evaluate(async (r) =>
