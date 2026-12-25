@@ -50,7 +50,7 @@ const pages = {
   '/issues': `${base}<form action="http://other.test/login"><input type=password></form><img src="/missing.png"><script>setTimeout(()=>{throw new Error('broke http://a.test/x?token=abc <img src=x>')},50);Promise.reject(new Error('nope'))</script>`,
   '/loop': `${base}<script>let n=0;setInterval(()=>window.open('http://other.test/ad'+(n++)),10)</script>`,
   '/named': `${base}<iframe name=view></iframe><button id=b onclick="window.open('http://other.test/in','view')">Show</button><button id=c onclick="const a=document.createElement('a');a.href='http://other.test/in2';a.target='view';a.click()">Show</button>`,
-  '/two': `${base}<script>onclick=()=>{window.open('http://other.test/ad');setTimeout(()=>window.open('http://evil.test/ad'),1500)}</script>`,
+  '/blankany': `${base}<script>onclick=()=>window.open('')</script>`,
   '/embed': `${base}<iframe src="http://widget.test/signin" style="width:300px;height:100px"></iframe><script>onmessage=()=>window.open('http://login.live.com/login')</script>`,
   '/moveon': `${base}<button id=b onclick="window.open('/plain');location.href='/next'">Go</button>`,
   '/signin': `<body><button id=b onclick="parent.postMessage(1,'*')">Sign in</button>`,
@@ -151,7 +151,6 @@ async function opens(p, sel, url, opt) {
 await check('blocks a click-anywhere pop-up', async () => {
   const page = await blocked('/hijack', 'not-a-button');
   assert.equal(await page.evaluate(() => window.r), null);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notice.png` });
 });
 await check('blocks it on a real button too', () => blocked('/hijack', 'page-wide', (p) => p.click('#b')));
 await check('blocks a pop-up on mouse down', () => blocked('/mousedown', 'not-a-button'));
@@ -217,20 +216,43 @@ await check('turning a website off works without a reload', async () => {
   await ask('setSite', { site: 'site.test', mode: null });
 });
 
-const pressNotice = async (page, dx) => { const { width, height } = page.viewportSize(); await page.mouse.click(width - 16 - 340 + dx, height - 16 - 30); await until('a new tab', () => /other/.test(others(page)[0])); };
-await check('"Open once" opens only that pop-up, and the page never sees the click', async () => {
+// What the buttons in the panel do.
+const act = async (page, action) => {
+  const tabId = await sw.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, page.url());
+  const { items } = await ask('getTab', { tabId });
+  await ask('act', { tabId, action, id: items.find((i) => i.kind === 'popup').id });
+};
+await check('shows a number on the icon and adds nothing to the page', async () => {
+  const page = await visit('/hijack');
+  const before = await page.content();
+  for (const n of ['1', '2']) {
+    await page.click('#text');
+    await until(`${n} on the icon`, () => sw.evaluate(async ([url, want]) => {
+      const t = (await chrome.tabs.query({})).find((x) => x.url === url);
+      return (await chrome.action.getBadgeText({ tabId: t.id })) === want;
+    }, [page.url(), n]));
+  }
+  assert.equal(await page.content(), before);
+});
+await check('"Open once" opens only that pop-up', async () => {
   const page = await blocked('/hijack', 'not-a-button');
-  await page.evaluate(() => { window.clicks = 0; addEventListener('click', () => window.clicks++, true); });
-  await pressNotice(page, 55);
-  assert.deepEqual(others(page), ['http://other.test/ad?secret=1']);
-  assert.equal(await page.evaluate(() => window.clicks), 0);
+  await act(page, 'open');
+  await until('the pop-up', () => others(page)[0] === 'http://other.test/ad?secret=1');
+  await page.bringToFront(); await page.click('#text'); await wait(500);
+  assert.equal(others(page).length, 1, 'the next one is blocked again');
 });
 await check('"Always allow here" is remembered', async () => {
   const page = await blocked('/hijack', 'not-a-button');
-  await pressNotice(page, 180);
+  await act(page, 'always');
   assert.deepEqual((await ask('getAll')).settings.allow, { 'site.test': ['other.test'] });
   await opens('/hijack', '#text', /other\.test/);
-  await ask('removeAllow', { site: 'site.test', dest: 'other.test' });
+});
+await check('"Allow next pop-up" lets exactly one through', async () => {
+  const page = await blocked('/blankany', 'not-a-button');
+  await act(page, 'grant');
+  await page.click('#text'); await until('the pop-up', () => others(page).length === 1);
+  await page.bringToFront(); await page.click('#text'); await wait(600);
+  assert.equal(others(page).length, 1);
 });
 
 await check('records errors and security concerns without private details', async () => {
@@ -252,28 +274,6 @@ await check('a page opening pop-ups in a loop cannot flood the log', async () =>
   await visit('/loop'); await wait(2500);
   const total = (await ask('getAll')).log.filter((i) => i.kind === 'popup').reduce((n, i) => n + i.count, 0);
   assert.ok(total >= 1 && total <= 30, `${total} entries recorded`);
-});
-await check('a disguised notice ignores clicks', async () => {
-  for (const css of ['opacity:0.01', 'transform:translateX(-40px)']) {
-    const page = await blocked('/hijack', 'not-a-button');
-    await page.evaluate((c) => { const n = document.querySelector('[popover]'); n.style.cssText += `;${c}!important`; }, css);
-    await wait(400);
-    const { width, height } = page.viewportSize();
-    await page.mouse.click(width - 16 - 340 + 180 - (css.includes('transform') ? 40 : 0), height - 46);
-    await wait(500);
-    assert.deepEqual((await ask('getAll')).settings.allow, {}, css);
-    assert.deepEqual(others(page), [], css);
-  }
-});
-await check('the notice does not change under the pointer', async () => {
-  const page = await visit('/two');
-  await page.click('#text'); await recorded('not-a-button');
-  const { width, height } = page.viewportSize();
-  await page.mouse.move(width - 16 - 340 + 180, height - 46);
-  await until('the second block', async () => (await ask('getAll')).log.some((i) => i.dest.includes('evil')));
-  await wait(200);
-  await page.mouse.click(width - 16 - 340 + 180, height - 46); await wait(500);
-  assert.deepEqual((await ask('getAll')).settings.allow, { 'site.test': ['other.test'] });
 });
 await check('opening something in an embedded frame is not a pop-up', async () => {
   await ask('setSite', { site: 'site.test', mode: 'strict' });

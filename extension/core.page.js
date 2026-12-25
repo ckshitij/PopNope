@@ -163,7 +163,7 @@
     return () => g;
   }
 
-  // Plain-language explanations shown in the notice, the panel and the log.
+  // Plain-language explanations shown in the panel and the log.
   const REASONS = {
     'ad-network': ['Ad network blocked', 'The address belongs to a known advertising network.'],
     'no-click': ['Pop-up without a click', 'The page tried to open a window you did not ask for.'],

@@ -14,7 +14,6 @@ async function load() {
   $('defaultMode').value = s.defaultMode;
   $('defaultHint').textContent = DEFAULT_HINT[s.defaultMode];
   $('blockVideoAds').checked = s.blockVideoAds;
-  $('notices').checked = s.notices;
   $('recordErrors').checked = s.recordErrors;
 
   const names = new Set([...Object.keys(s.sites), ...Object.keys(s.video)]);
@@ -54,8 +53,8 @@ function renderLog() {
   $('export').disabled = $('clear').disabled = !state.log.length;
 }
 
-const general = () => ask('setGeneral', { defaultMode: $('defaultMode').value, blockVideoAds: $('blockVideoAds').checked, notices: $('notices').checked, recordErrors: $('recordErrors').checked });
-for (const id of ['defaultMode', 'blockVideoAds', 'notices', 'recordErrors']) $(id).onchange = general;
+const general = () => ask('setGeneral', { defaultMode: $('defaultMode').value, blockVideoAds: $('blockVideoAds').checked, recordErrors: $('recordErrors').checked });
+for (const id of ['defaultMode', 'blockVideoAds', 'recordErrors']) $(id).onchange = general;
 $('filter').onchange = $('search').oninput = () => { limit = 50; renderLog(); };
 $('more').onclick = () => { limit += 50; renderLog(); };
 

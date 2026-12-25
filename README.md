@@ -20,6 +20,8 @@ Needs Chrome 119 or later. There is no build step.
 | Strict | Only links you click, and well-known sign-in windows, can open new tabs. |
 | Off | Lets everything through and records nothing. |
 
+The number on the toolbar icon shows how many things were blocked on the page. Click it to see them, open one anyway or change the settings. PopNope adds nothing to the page itself.
+
 A level covers a whole website, including its subdomains.
 
 **Block video ads** is a separate switch for each website, on by default. Turn it off if a video will not play. It takes effect when the page is reloaded.
@@ -30,7 +32,7 @@ A level covers a whole website, including its subdomains.
 | --- | --- |
 | `core.js` | The rules. Pure functions shared by every other part. |
 | `page-guard.js` | In the page: stops `window.open`, scripted link clicks and form submits before a window appears. |
-| `content.js` | In Chrome's isolated world: tracks real clicks, stops deceptive links and redirects, scans for concerns, shows the notice. |
+| `content.js` | In Chrome's isolated world: tracks real clicks, stops deceptive links and redirects, scans for concerns. |
 | `background.js` | Settings and log. Checks every tab that did open and closes unwanted ones. |
 | `rules/video-ads.json` | Chrome's own request blocking: stops files from known video ad companies. |
 | `ima-stub.js` | An empty stand-in for Google's video ad player. It answers "no ad", so players start the video. |
@@ -41,15 +43,14 @@ A level covers a whole website, including its subdomains.
 ## Security
 
 - Page code is not trusted. Pages could tamper with `page-guard.js`, so `content.js` and `background.js` judge new tabs again out of their reach.
-- Messages from pages can only refer to pop-ups the worker recorded itself. They cannot supply an address to open or change settings.
-- The notice ignores clicks while a page is hiding, covering or moving it, so a page cannot trick you into allowing its pop-ups.
+- Messages from pages can only ask for settings and report what happened. They cannot open an address or change settings.
 - Reports from a page are rate limited, so it cannot flood the log.
 - Page text is added with `textContent` only, and extension pages have a strict content security policy.
 - No network requests and no runtime dependencies. Queries and fragments are removed from saved addresses, and private windows are not logged.
 
 ## Limits
 
-- Telling an ad from a wanted window is a judgement. Mistakes can be undone from the notice.
+- Telling an ad from a wanted window is a judgement. Mistakes can be undone from the panel.
 - Video ads on YouTube are not blocked, nor are ads stitched into the video itself, as on Twitch and some live TV.
 - It does not hide banner ads.
 - Ad networks, video ad companies, sign-in sites and shared domain suffixes come from short built-in lists in `core.js`.

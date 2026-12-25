@@ -68,3 +68,10 @@ test('video ad files are recognised', () => {
   assert.equal(C.videoAd('https://imasdk.googleapis.com/js/sdkloader/ima3_dai.js'), '');
   assert.equal(C.videoAd('https://cdn.site.test/movie.mp4'), '');
 });
+test('every script in the extension has valid syntax', () => {
+  const fs = require('node:fs');
+  const { ext } = require('../tools/sync.js');
+  const scripts = fs.readdirSync(ext, { recursive: true }).filter((f) => f.endsWith('.js'));
+  assert.ok(scripts.length > 5);
+  for (const f of scripts) new (require('node:vm').Script)(fs.readFileSync(`${ext}/${f}`, 'utf8'), { filename: f });
+});

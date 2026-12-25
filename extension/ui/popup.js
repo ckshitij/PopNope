@@ -47,12 +47,17 @@ function render() {
     t.tabIndex = key === view ? 0 : -1;
   }
   $('panel').setAttribute('aria-labelledby', `t-${view}`);
-  $('list').replaceChildren(...groups[view].map((item) => itemView(item, { actions: item.full ? [
-    button('Open once', 'open', item.id), button('Always allow here', 'always', item.id)] : [] })));
+  $('list').replaceChildren(...groups[view].map((item) => itemView(item, { actions: actionsFor(item) })));
   $('empty').textContent = EMPTY[view];
   $('empty').hidden = groups[view].length > 0;
 }
 
+function actionsFor(item) {
+  if (item.full) return [button('Open once', 'open', item.id), button('Always allow here', 'always', item.id)];
+  // Blocked before the page said where it leads, so there is no address to open.
+  if (item.kind === 'popup') return [button('Allow next pop-up', 'grant', item.id)];
+  return [];
+}
 const button = (textContent, action, id) => el('button', {
   textContent, onclick: async () => { await ask('act', { action, id, tabId: tab.id }); window.close(); },
 });

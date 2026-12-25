@@ -5,7 +5,7 @@
 importScripts('core.js');
 const C = globalThis.__popNopeCore;
 
-const DEFAULTS = { defaultMode: 'balanced', sites: {}, levels: {}, allow: {}, video: {}, blockVideoAds: true, notices: true, recordErrors: true };
+const DEFAULTS = { defaultMode: 'balanced', sites: {}, levels: {}, allow: {}, video: {}, blockVideoAds: true, recordErrors: true };
 const LOG_MAX = 500;
 const ITEMS_MAX = 60;
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
@@ -116,7 +116,7 @@ const record = (tab, { kind, code, url, text }) => locked(async () => {
   const state = await getTab(tab.id);
   if (blocked) state.blocked++;
   // The full address is needed for "Open once". It is kept in memory only.
-  const shown = merge(state.items, { ...item, full: opened && C.isWeb(C.parse(url)) ? String(url).slice(0, 4000) : '' }, ITEMS_MAX);
+  merge(state.items, { ...item, full: opened && C.isWeb(C.parse(url)) ? String(url).slice(0, 4000) : '' }, ITEMS_MAX);
   await chrome.storage.session.set({ [tabKey(tab.id)]: state });
 
   if (!tab.incognito) { // nothing from private windows is written to disk
@@ -124,10 +124,7 @@ const record = (tab, { kind, code, url, text }) => locked(async () => {
     merge(log, item, LOG_MAX);
     await chrome.storage.local.set({ log });
   }
-  if (blocked) {
-    await badge(tab.id, mode);
-    if (s.notices && opened) post(tab.id, { type: 'notice', id: shown.id, code, dest: item.dest, count: shown.count, canOpen: !!shown.full }, { frameId: 0 });
-  }
+  if (blocked) await badge(tab.id, mode);
 });
 
 /* ---------- Second check: tabs that did open ---------- */
@@ -170,8 +167,8 @@ chrome.tabs.onRemoved.addListener((id) => {
 /* ---------- Messages ---------- */
 const validSite = (s) => typeof s === 'string' && s.length <= 253 && C.siteOf(s) === s && /^[a-z0-9.\-[\]:]+$/.test(s);
 
-// Allowed from web pages' content scripts. They can only refer to pop-ups this
-// worker recorded itself, never supply an address or change settings.
+// Allowed from web pages' content scripts. They can ask for their settings and
+// report what happened, never open an address or change anything.
 const fromPage = {
   async hello(_msg, sender) {
     // Queue the reset before anything else so it runs ahead of this page's reports,
@@ -184,7 +181,6 @@ const fromPage = {
     return cfg;
   },
   report: (msg, sender) => record(sender.tab, msg),
-  act: (msg, sender) => (sender.frameId === 0 ? act(msg, sender.tab) : null),
 };
 
 async function act({ action, id }, tab) {
@@ -238,11 +234,10 @@ const fromUI = {
       if (left.length) s.allow[site] = left; else delete s.allow[site];
     });
   },
-  async setGeneral({ defaultMode, blockVideoAds, notices, recordErrors }) {
+  async setGeneral({ defaultMode, blockVideoAds, recordErrors }) {
     await changeSettings((s) => {
       if (C.MODES.includes(defaultMode)) s.defaultMode = defaultMode;
       if (typeof blockVideoAds === 'boolean') s.blockVideoAds = blockVideoAds;
-      if (typeof notices === 'boolean') s.notices = notices;
       if (typeof recordErrors === 'boolean') s.recordErrors = recordErrors;
     });
   },
