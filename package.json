@@ -7,7 +7,7 @@
   "scripts": {
     "sync": "cp extension/core.js extension/core.page.js",
     "test": "node --test tests/core.test.js",
-    "test:browser": "node tests/browser.mjs"
+    "test:browser": "node tests/preload.mjs && node tests/browser.mjs"
   },
   "devDependencies": { "playwright": "^1.50.0" }
 }

@@ -36,6 +36,8 @@ A level covers a whole website, including its subdomains.
 
 - Page code is not trusted. Pages could tamper with `page-guard.js`, so `content.js` and `background.js` judge new tabs again out of their reach.
 - Messages from pages can only refer to pop-ups the worker recorded itself. They cannot supply an address to open or change settings.
+- The notice ignores clicks while a page is hiding, covering or moving it, so a page cannot trick you into allowing its pop-ups.
+- Reports from a page are rate limited, so it cannot flood the log.
 - Page text is added with `textContent` only, and extension pages have a strict content security policy.
 - No network requests and no runtime dependencies. Queries and fragments are removed from saved addresses, and private windows are not logged.
 

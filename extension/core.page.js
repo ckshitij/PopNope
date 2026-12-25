@@ -82,11 +82,14 @@
     if (site && allow && allow.includes(site)) return '';
     const own = !!site && (site === topSite || site === frameSite);
     if (!own && !blank && inList(u.hostname, AD_HOSTS)) return 'ad-network';
-    if (!gesture || now - gesture.time > maxAge) return kind === 'link' ? '' : 'no-click';
+    const recent = !!gesture && now - gesture.time <= maxAge;
+    // Sign-in buttons are often embedded, so the click may have been in another frame.
+    // Chrome itself still refuses windows when there was no click anywhere.
+    if (!blank && (!recent || gesture.control) && !(recent && gesture.overlay) && inList(u.hostname, TRUSTED_HOSTS)) return '';
+    if (!recent) return kind === 'link' ? '' : 'no-click';
     if (gesture.overlay && !own) return 'overlay';
     if (kind === 'link') return '';
     if (gesture.link && site && siteOfUrl(gesture.link) === site) return '';
-    if (!blank && gesture.control && inList(u.hostname, TRUSTED_HOSTS)) return '';
     if (gesture.opened) return 'multiple';
     if (mode === 'strict') return 'strict';
     if (own) return '';

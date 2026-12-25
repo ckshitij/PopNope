@@ -61,12 +61,15 @@
     const d = getOwnPropertyDescriptor(obj, name);
     Object.defineProperty(obj, name, { ...d, value: new Proxy(d.value, { apply: handler }) });
   };
+  // A name can also refer to a frame in the page, and then no window opens.
+  const staysHere = (target) => SAME_TAB.test(target) ||
+    (!!target && [...doc.querySelectorAll('iframe[name],frame[name]')].some((f) => f.name === target));
   const absolute = (url) => C.parse(url, doc.baseURI)?.href ?? '';
 
   wrap(window, 'open', (native, self, args) => {
     const url = args.length && args[0] !== undefined ? String(args[0]) : '';
     const target = args.length > 1 && args[1] != null ? String(args[1]) : '';
-    if (!SAME_TAB.test(target) && stop(url ? absolute(url) : 'about:blank')) return null;
+    if (!staysHere(target) && stop(url ? absolute(url) : 'about:blank')) return null;
     if (args.length) args[0] = url;
     if (args.length > 1 && args[1] !== undefined) args[1] = target;
     return apply(native, self, args);
@@ -75,7 +78,7 @@
   // Scripts can also "click" a link they made themselves.
   const opensNewTab = (el, e) => {
     const target = el.target || doc.querySelector('base[target]')?.target || '';
-    return !el.hasAttribute('download') && ((target && !SAME_TAB.test(target)) || !!e && (e.ctrlKey || e.metaKey || e.button === 1));
+    return !el.hasAttribute('download') && ((target && !staysHere(target)) || !!e && (e.ctrlKey || e.metaKey || e.button === 1));
   };
   const isLink = (el) => el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement;
 
@@ -94,7 +97,7 @@
   });
   wrap(HTMLFormElement.prototype, 'submit', (native, self, args) => {
     const target = self instanceof HTMLFormElement ? self.getAttribute('target') : '';
-    if (target && !SAME_TAB.test(target) && !doc.querySelector(`iframe[name="${CSS.escape(target)}"]`) &&
+    if (target && !staysHere(target) &&
         stop(absolute(self.getAttribute('action') || location.href))) return undefined;
     return apply(native, self, args);
   });
@@ -102,7 +105,7 @@
   // Page errors are only visible from inside the page.
   let left = 20;
   const report = (code, text, at) => { if (left-- > 0) send({ kind: 'error', code, text: C.cleanText(text), url: at || '' }); };
-  addEventListener('error', (e) => { if (e instanceof ErrorEvent) report('js', e.message, e.filename); });
+  addEventListener('error', (e) => { if (e instanceof ErrorEvent && !e.filename.startsWith('chrome-extension:')) report('js', e.message, e.filename); });
   addEventListener('unhandledrejection', (e) => {
     let text = 'Unknown reason';
     try { text = String(e.reason?.message ?? e.reason); } catch { /* hostile object */ }

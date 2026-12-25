@@ -58,7 +58,7 @@ async function setMode(mode) {
   await ask('setSite', { site: data.site, mode });
   await load();
 }
-$('on').onchange = (e) => setMode(e.target.checked ? 'balanced' : 'off');
+$('on').onchange = (e) => setMode(e.target.checked ? 'on' : 'off');
 for (const r of document.querySelectorAll('[name=mode]')) r.onchange = () => setMode(r.value);
 $('settings').onclick = () => { chrome.runtime.openOptionsPage(); window.close(); };
 $('reloadBtn').onclick = () => { chrome.tabs.reload(tab.id); window.close(); };

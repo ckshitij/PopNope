@@ -26,6 +26,7 @@ test('new windows: what is stopped', () => {
   assert.equal(open({ url: 'https://x.popads.net/', gesture: g({ control: true }) }), 'ad-network');
   assert.equal(open({ url: 'https://site.test/a', gesture: g({ control: true }), mode: 'strict' }), 'strict');
   assert.equal(open({ url: other, gesture: g({ control: true }), now: 9000 }), 'no-click');
+  assert.equal(open({ url: 'https://facebook.com/x', gesture: g({ overlay: true }) }), 'overlay');
   assert.equal(open({ url: 'about:blank', gesture: g() }), 'not-a-button');
 });
 test('new windows: what is allowed', () => {
@@ -33,6 +34,7 @@ test('new windows: what is allowed', () => {
   assert.equal(open({ url: other, gesture: g({ link: other, control: true }), mode: 'strict' }), '');
   assert.equal(open({ url: 'https://www.site.test/a', gesture: g() }), '');
   assert.equal(open({ url: 'https://accounts.google.com/o', gesture: g({ control: true }), docLevel: true, mode: 'strict' }), '');
+  assert.equal(open({ url: 'https://accounts.google.com/o', gesture: null }), '');
   assert.equal(open({ url: 'https://popads.net/', gesture: g(), mode: 'off' }), '');
   assert.equal(open({ url: 'https://ads.other.test/', gesture: g(), allow: ['other.test'] }), '');
   assert.equal(open({ url: 'blob:https://site.test/1', gesture: null }), '');

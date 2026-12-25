@@ -5,7 +5,7 @@
 importScripts('core.js');
 const C = globalThis.__clickGuardCore;
 
-const DEFAULTS = { defaultMode: 'balanced', sites: {}, allow: {}, notices: true, recordErrors: true };
+const DEFAULTS = { defaultMode: 'balanced', sites: {}, levels: {}, allow: {}, notices: true, recordErrors: true };
 const LOG_MAX = 500;
 const ITEMS_MAX = 60;
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
@@ -18,7 +18,11 @@ let queue = Promise.resolve();
 const locked = (fn) => { const run = queue.then(fn); queue = run.catch((e) => console.error('ClickGuard', e)); return run; };
 
 /* ---------- Settings ---------- */
-const getSettings = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get('settings')).settings });
+// This worker is the only writer, so a copy in memory is always current. Pages
+// wait for their settings before protection starts, which makes speed matter here.
+let settings = null;
+const getSettings = async () => structuredClone(
+  settings ??= { ...DEFAULTS, ...(await chrome.storage.local.get('settings')).settings });
 const modeOf = (s, site) => own(s.sites, site) ?? s.defaultMode;
 const grants = new Map(); // tabId -> time until which one pop-up is allowed
 
@@ -41,6 +45,7 @@ const changeSettings = (fn) => locked(async () => {
   const s = await getSettings();
   fn(s);
   await chrome.storage.local.set({ settings: s });
+  settings = s;
   await refreshAll();
 });
 
@@ -113,7 +118,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async (d) => {
   if (!source) return;
   const cfg = await configFor(source);
   if (cfg.mode === 'off') return;
-  const ask = (frameId) => post(source.id, { type: 'verify', url: d.url, cfg }, { frameId });
+  const ask = (frameId) => post(source.id, { type: 'verify', url: d.url, time: d.timeStamp, cfg }, { frameId });
   const verdict = (await ask(d.sourceFrameId)) ?? (d.sourceFrameId ? await ask(0) : null);
   grants.delete(source.id);
   if (verdict?.code) return closeTab(d.tabId, source, verdict.code, d.url);
@@ -180,8 +185,17 @@ const fromUI = {
     return { settings: await getSettings(), log };
   },
   async setSite({ site, mode }) {
-    if (!validSite(site) || !(mode === null || C.MODES.includes(mode))) throw new Error('Invalid website or level');
-    await changeSettings((s) => { s.sites = { ...s.sites }; if (mode === null) delete s.sites[site]; else s.sites[site] = mode; });
+    if (!validSite(site) || !(mode === null || mode === 'on' || C.MODES.includes(mode))) throw new Error('Invalid website or level');
+    await changeSettings((s) => {
+      const before = modeOf(s, site);
+      const saved = own(s.levels, site);
+      delete s.levels[site];
+      if (mode === null) { delete s.sites[site]; return; }
+      if (mode === 'off' && before !== 'off') s.levels[site] = before; // to return to when turned on
+      else if (mode === 'off' && saved) s.levels[site] = saved;
+      if (mode === 'on') mode = saved ?? (s.defaultMode === 'off' ? 'balanced' : s.defaultMode);
+      s.sites[site] = mode;
+    });
   },
   async removeAllow({ site, dest }) {
     await changeSettings((s) => {
@@ -205,6 +219,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || typeof msg?.type !== 'string') return;
   const isUI = sender.url?.startsWith(chrome.runtime.getURL('ui/'));
   const handlers = isUI ? fromUI : sender.tab ? fromPage : {};
+  if (sender.documentLifecycle === 'prerender') return; // not on screen yet
   const handler = own(handlers, msg.type);
   if (!handler) return;
   Promise.resolve(handler(msg, sender)).then((r) => reply(r ?? null), (e) => { console.error('ClickGuard', e); reply(null); });

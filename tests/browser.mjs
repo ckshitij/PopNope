@@ -1,6 +1,7 @@
 // Loads the real extension in Chromium and clicks through hostile and normal pages.
 // All *.test names (and ad domains) are answered by a local server; nothing goes online.
 // Set CLICKGUARD_CHROME to use a specific Chromium, and SHOTS to a folder for screenshots.
+// To run one check: GROUP=0 ONLY='part of its name' node tests/browser.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,7 @@ import { chromium } from 'playwright';
 
 // Checks do not depend on each other, so they are shared between a few browsers,
 // each with its own profile and server.
-const GROUPS = 4;
+const GROUPS = 3;
 const group = process.env.GROUP;
 if (group === undefined) {
   const runs = Array.from({ length: GROUPS }, (_, i) => new Promise((done) => {
@@ -42,6 +43,12 @@ const pages = {
     <button id=x onclick="window.open('http://other.test/docs')">Docs</button><form action="/plain" target=_blank><button id=f>Send</button></form>`,
   '/adlink': `${base}<a id=l href="http://click.popads.net/x">Download</a>`,
   '/issues': `${base}<form action="http://other.test/login"><input type=password></form><img src="/missing.png"><script>setTimeout(()=>{throw new Error('broke http://a.test/x?token=abc <img src=x>')},50);Promise.reject(new Error('nope'))</script>`,
+  '/loop': `${base}<script>let n=0;setInterval(()=>window.open('http://other.test/ad'+(n++)),10)</script>`,
+  '/named': `${base}<iframe name=view></iframe><button id=b onclick="window.open('http://other.test/in','view')">Show</button><button id=c onclick="const a=document.createElement('a');a.href='http://other.test/in2';a.target='view';a.click()">Show</button>`,
+  '/two': `${base}<script>onclick=()=>{window.open('http://other.test/ad');setTimeout(()=>window.open('http://evil.test/ad'),1500)}</script>`,
+  '/embed': `${base}<iframe src="http://widget.test/signin" style="width:300px;height:100px"></iframe><script>onmessage=()=>window.open('http://accounts.google.com/login')</script>`,
+  '/moveon': `${base}<button id=b onclick="window.open('/plain');location.href='/next'">Go</button>`,
+  '/signin': `<body><button id=b onclick="parent.postMessage(1,'*')">Sign in</button>`,
   '/plain': base,
 };
 const server = http.createServer((q, r) => {
@@ -82,7 +89,11 @@ async function visit(p, site = 'site.test') {
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(`http://${site}${p}`);
-  await wait(250);
+  await until('protection to start', () => sw.evaluate(async (url) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+    return !!(await chrome.tabs.sendMessage(tab.id, { type: 'ping' }, { frameId: 0 }).catch(() => null))?.ready;
+  }, page.url()));
+  await wait(100);
   return page;
 }
 const others = (page) => ctx.pages().filter((x) => x !== ui && x !== home && x !== page).map((x) => x.url());
@@ -90,7 +101,8 @@ const others = (page) => ctx.pages().filter((x) => x !== ui && x !== home && x !
 let failed = 0;
 let index = 0;
 async function check(name, fn, everyGroup = false) {
-  if (!everyGroup && index++ % GROUPS !== Number(group)) return;
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  if (!everyGroup && !process.env.ONLY && index++ % GROUPS !== Number(group)) return;
   const start = Date.now();
   try {
     if (!everyGroup) await reset();
@@ -140,6 +152,11 @@ await check('page cannot find or switch off the guard', async () => {
 });
 await check('blocks a known ad link', () => blocked('/adlink', 'ad-network', (p) => p.click('#l')));
 await check('closes a blank pop-up that turns into an ad', () => blocked('/blank', 'ad-network', (p) => p.click('#b')));
+await check('keeps a wanted tab when the page moves on', async () => {
+  const page = await visit('/moveon');
+  await page.click('#b'); await until('the page to move on', () => page.url().endsWith('/next')); await wait(800);
+  assert.deepEqual(others(page), ['http://site.test/plain']);
+});
 await check('stops the original tab being redirected', async () => {
   const page = await visit('/tabunder');
   await page.click('#b');
@@ -212,6 +229,50 @@ await check('rejects invalid settings', async () => {
   await ask('setSite', { site: 'x.test', mode: 'nonsense' });
   const { sites } = (await ask('getAll')).settings;
   assert.deepEqual(Object.keys(sites), []);
+});
+
+await check('a page opening pop-ups in a loop cannot flood the log', async () => {
+  await visit('/loop'); await wait(2500);
+  const total = (await ask('getAll')).log.filter((i) => i.kind === 'popup').reduce((n, i) => n + i.count, 0);
+  assert.ok(total >= 1 && total <= 30, `${total} entries recorded`);
+});
+await check('a disguised notice ignores clicks', async () => {
+  for (const css of ['opacity:0.01', 'transform:translateX(-40px)']) {
+    const page = await blocked('/hijack', 'not-a-button');
+    await page.evaluate((c) => { const n = document.querySelector('[popover]'); n.style.cssText += `;${c}!important`; }, css);
+    await wait(400);
+    const { width, height } = page.viewportSize();
+    await page.mouse.click(width - 16 - 340 + 180 - (css.includes('transform') ? 40 : 0), height - 46);
+    await wait(500);
+    assert.deepEqual((await ask('getAll')).settings.allow, {}, css);
+    assert.deepEqual(others(page), [], css);
+  }
+});
+await check('the notice does not change under the pointer', async () => {
+  const page = await visit('/two');
+  await page.click('#text'); await recorded('not-a-button');
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(width - 16 - 340 + 180, height - 46);
+  await until('the second block', async () => (await ask('getAll')).log.some((i) => i.dest.includes('evil')));
+  await wait(200);
+  await page.mouse.click(width - 16 - 340 + 180, height - 46); await wait(500);
+  assert.deepEqual((await ask('getAll')).settings.allow, { 'site.test': ['other.test'] });
+});
+await check('opening something in an embedded frame is not a pop-up', async () => {
+  await ask('setSite', { site: 'site.test', mode: 'strict' });
+  const page = await visit('/named');
+  await page.click('#b'); await until('the frame to load', () => page.frames().some((f) => f.url().endsWith('/in')));
+  await page.click('#c'); await until('the frame to load again', () => page.frames().some((f) => f.url().endsWith('/in2')));
+});
+await check('sign-in from an embedded button works', async () => {
+  const page = await visit('/embed');
+  await page.frames().find((f) => f.url().includes('signin')).click('#b');
+  await until('the sign-in window', () => /accounts\.google/.test(others(page)[0])); await wait(400);
+  assert.equal(others(page).length, 1);
+});
+await check('turning a website off and on keeps its level', async () => {
+  for (const mode of ['strict', 'off', 'on']) await ask('setSite', { site: 'site.test', mode });
+  assert.equal((await ask('getAll')).settings.sites['site.test'], 'strict');
 });
 
 await check('panel and settings page show the right things', async () => {

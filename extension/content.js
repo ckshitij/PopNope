@@ -13,6 +13,21 @@
   const tell = (msg) => {
     try { return chrome.runtime.sendMessage(msg).catch(() => null); } catch { return Promise.resolve(null); }
   };
+  // A page can try to open windows in a loop. Limit what is passed on, and count
+  // attempts without a click separately so they cannot crowd out real ones.
+  const limiter = (burst, perSecond) => {
+    let left = burst, last = Date.now();
+    return () => {
+      const now = Date.now();
+      left = Math.min(burst, left + ((now - last) / 1000) * perSecond);
+      last = now;
+      return left >= 1 && !!left--;
+    };
+  };
+  const limits = { clicked: limiter(20, 1), unasked: limiter(5, 0.1) };
+  const reportBlocked = (kind, code, url) => {
+    if (limits[code === 'no-click' ? 'unasked' : 'clicked']()) report(kind, code, url);
+  };
   const report = (kind, code, url = '', text = '') => tell({ type: 'report', kind, code, url: String(url).slice(0, 4000), text });
 
   /* ---------- Channel to page-guard.js ---------- */
@@ -24,7 +39,7 @@
       let m; try { m = JSON.parse(ev.detail); } catch { return; }
       const g = gesture();
       if (m.opened) { if (g) g.opened++; return; }
-      if (m.kind === 'popup') { report('popup', m.code, m.url); disarmOverlay(); }
+      if (m.kind === 'popup') { reportBlocked('popup', m.code, m.url); disarmOverlay(); }
       if (m.kind === 'error') report('error', m.code, m.url, m.text);
     });
     toPage({ ack: true });
@@ -58,7 +73,7 @@
     if (!code) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    report('popup', code, g.link);
+    reportBlocked('popup', code, g.link);
     disarmOverlay();
   });
 
@@ -70,7 +85,7 @@
       const code = C.decideRedirect({ mode: cfg.mode, url: e.destination.url, topSite: topSite(), gesture: gesture(), allow: cfg.allow });
       if (!code) return;
       e.preventDefault();
-      report('redirect', code, e.destination.url);
+      reportBlocked('redirect', code, e.destination.url);
     });
   }
 
@@ -78,12 +93,14 @@
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (msg.type === 'config') apply(msg.cfg);
-    if (msg.type === 'ping') reply(true);
+    if (msg.type === 'ping') reply({ ready });
     if (msg.type === 'notice' && isTop) notice.show(msg);
     if (msg.type === 'verify') {
       // A tab really did open. Judge it again here, out of the page's reach.
       apply(msg.cfg);
       const g = gesture();
+      // The page that opened it has already gone; this one knows nothing about it.
+      if (performance.timeOrigin > msg.time) return reply({ code: '' });
       if (g?.menu) return reply({ code: '' }); // right-click > Open in new tab
       if (cfg.grantUntil > Date.now()) { cfg.grantUntil = 0; return reply({ code: '' }); }
       // page-guard.js has already counted this window if it saw it.
@@ -93,14 +110,22 @@
       reply({ code });
     }
   });
+  let ready = false;
   function apply(next) {
     cfg = next;
+    ready = true;
     toPage(cfg);
     if (cfg.mode === 'off') notice.hide();
     else if (isTop) scanSoon();
   }
-  const hello = () => tell({ type: 'hello' }).then((c) => c && apply(c));
-  hello();
+  // Without an answer the page would stay unprotected, so ask again for a while.
+  const hello = (tries = 5) => tell({ type: 'hello' }).then((c) => {
+    if (c) apply(c);
+    else if (tries > 1 && chrome.runtime?.id) setTimeout(hello, 300 * (6 - tries), tries - 1);
+  });
+  // Chrome may load a page in the background before the user goes there.
+  if (document.prerendering) document.addEventListener('prerenderingchange', () => hello(), { once: true });
+  else hello();
   addEventListener('pageshow', (e) => { if (e.persisted) { found.clear(); hello(); } });
 
   /* ---------- Errors and security concerns ---------- */
@@ -164,8 +189,14 @@
       button { background: #1b2321; color: #e8efec; border-color: #4a5954; } button:hover { background: #2a3532; } button:focus-visible { outline-color: #6fd3b8; } }`;
 
   const notice = {
-    host: null, root: null, timer: 0, actions: null,
+    host: null, root: null, timer: 0, actions: null, watcher: null, visibleSince: 0, corner: null, unaskedShown: false,
     show({ id, code, dest, count, canOpen }) {
+      // Never swap the contents just as the user is about to press a button.
+      if (this.host?.isConnected && (this.host.matches(':hover') || this.root.activeElement)) return;
+      if (code === 'no-click') {
+        if (this.unaskedShown) return; // once per page is enough; the rest are in the panel
+        this.unaskedShown = true;
+      }
       this.hide();
       const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
       const [title, why] = C.REASONS[code];
@@ -197,16 +228,33 @@
       Object.assign(this, { host, root });
       (document.body || document.documentElement).append(host);
       try { host.showPopover(); } catch { /* still visible through z-index */ }
+      // A page could make the notice see-through, cover it or move it to trick the
+      // user into pressing a button. Chrome reports whether it is really visible.
+      this.corner = this.place();
+      this.visibleSince = 0;
+      this.watcher = new IntersectionObserver((entries) => {
+        this.visibleSince = entries.at(-1).isVisible ? this.visibleSince || Date.now() : 0;
+      }, { threshold: [0, 0.5, 1], trackVisibility: true, delay: 100 });
+      this.watcher.observe(card);
       const arm = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.hide(), 8000); };
       card.addEventListener('mouseenter', () => clearTimeout(this.timer));
       card.addEventListener('mouseleave', arm);
       arm();
     },
+    place() {
+      const r = this.host.getBoundingClientRect();
+      return [innerWidth - r.right, innerHeight - r.bottom];
+    },
+    genuine() {
+      const moved = this.place().some((v, i) => Math.abs(v - this.corner[i]) > 20);
+      return !moved && this.visibleSince > 0 && Date.now() - this.visibleSince > 200;
+    },
     press(e) {
+      if (!this.genuine()) return;
       const at = e.detail === 0 ? this.root.activeElement : this.root.elementFromPoint(e.clientX, e.clientY);
       const act = at && this.actions.get(at);
       if (act) { act(); this.hide(); }
     },
-    hide() { clearTimeout(this.timer); this.host?.remove(); this.host = this.root = null; },
+    hide() { clearTimeout(this.timer); this.watcher?.disconnect(); this.host?.remove(); this.host = this.root = null; },
   };
 })();
