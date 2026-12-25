@@ -3,7 +3,7 @@
  * the page. Everything stays on this device: there are no network requests.
  */
 importScripts('core.js');
-const C = globalThis.__clickGuardCore;
+const C = globalThis.__popNopeCore;
 
 const DEFAULTS = { defaultMode: 'balanced', sites: {}, levels: {}, allow: {}, video: {}, blockVideoAds: true, notices: true, recordErrors: true };
 const LOG_MAX = 500;
@@ -15,7 +15,7 @@ chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
 
 // One change at a time, so simultaneous reports cannot overwrite each other.
 let queue = Promise.resolve();
-const locked = (fn) => { const run = queue.then(fn); queue = run.catch((e) => console.error('ClickGuard', e)); return run; };
+const locked = (fn) => { const run = queue.then(fn); queue = run.catch((e) => console.error('PopNope', e)); return run; };
 
 /* ---------- Settings ---------- */
 // This worker is the only writer, so a copy in memory is always current. Pages
@@ -80,9 +80,9 @@ async function badge(tabId, mode) {
   const text = mode === 'off' ? 'off' : blocked ? (blocked > 99 ? '99+' : String(blocked)) : '';
   await Promise.all([
     chrome.action.setBadgeText({ tabId, text }),
-    chrome.action.setBadgeBackgroundColor({ tabId, color: mode === 'off' ? '#6b7672' : '#b3321f' }),
+    chrome.action.setBadgeBackgroundColor({ tabId, color: mode === 'off' ? '#747a94' : '#2f4bdb' }),
     chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' }),
-    chrome.action.setTitle({ tabId, title: mode === 'off' ? 'ClickGuard is off for this website' : `ClickGuard: ${blocked} blocked on this page` }),
+    chrome.action.setTitle({ tabId, title: mode === 'off' ? 'PopNope is off for this website' : `PopNope: ${blocked} blocked on this page` }),
   ]).catch(() => {}); // tab already closed
 }
 
@@ -201,7 +201,7 @@ async function act({ action, id }, tab) {
   }
 }
 
-// Allowed only from ClickGuard's own pages.
+// Allowed only from PopNope's own pages.
 const fromUI = {
   async getTab({ tabId }) {
     const tab = await chrome.tabs.get(tabId);
@@ -257,6 +257,6 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.documentLifecycle === 'prerender') return; // not on screen yet
   const handler = own(handlers, msg.type);
   if (!handler) return;
-  Promise.resolve(handler(msg, sender)).then((r) => reply(r ?? null), (e) => { console.error('ClickGuard', e); reply(null); });
+  Promise.resolve(handler(msg, sender)).then((r) => reply(r ?? null), (e) => { console.error('PopNope', e); reply(null); });
   return true;
 });

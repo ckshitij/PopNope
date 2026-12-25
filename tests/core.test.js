@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../extension/core.js');
-const C = globalThis.__clickGuardCore;
+const C = globalThis.__popNopeCore;
 
 const g = (o = {}) => ({ time: 1000, link: '', control: false, overlay: false, opened: 0, menu: false, ...o });
 const open = (o) => C.decide({ mode: 'balanced', kind: 'open', frameSite: 'site.test', topSite: 'site.test', allow: [], now: 1100, ...o });

@@ -215,5 +215,5 @@
     siteOf, siteOfUrl, parse, isWeb, cleanUrl, cleanText, decide, decideRedirect, trackGestures,
     describe, videoAd, VIDEO, VIDEO_AD_HOSTS, REASONS, ISSUES, ERRORS, MODES: ['off', 'balanced', 'strict'],
   });
-  Object.defineProperty(globalThis, '__clickGuardCore', { value: api, configurable: true });
+  Object.defineProperty(globalThis, '__popNopeCore', { value: api, configurable: true });
 })();

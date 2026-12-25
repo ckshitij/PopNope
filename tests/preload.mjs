@@ -13,7 +13,7 @@ import { chromium } from 'playwright';
 
 // Work on a copy: Chrome writes compiled rules into the folder it loads, and
 // several browsers doing that in one folder break each other.
-const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'clickguard-'));
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'popnope-'));
 const ext = path.join(temp, 'extension');
 fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension'), ext, { recursive: true, filter: (f) => !f.includes('_metadata') });
 // Chrome derives an unpacked extension's ID from its folder. Built-in extensions
@@ -34,7 +34,7 @@ const server = http.createServer((q, r) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 
 const profile = path.join(temp, 'profile');
-const chrome = spawn(process.env.CLICKGUARD_CHROME || chromium.executablePath(), ['--headless=new', '--no-first-run', '--no-sandbox',
+const chrome = spawn(process.env.POPNOPE_CHROME || chromium.executablePath(), ['--headless=new', '--no-first-run', '--no-sandbox',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`,
   '--disable-features=HttpsUpgrades', `--host-resolver-rules=MAP *.test 127.0.0.1:${server.address().port}`, 'about:blank'], { stdio: 'ignore' });
 

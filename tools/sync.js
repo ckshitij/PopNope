@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ext = path.join(__dirname, '../extension');
 require('../extension/core.js');
-const { VIDEO_AD_HOSTS } = globalThis.__clickGuardCore;
+const { VIDEO_AD_HOSTS } = globalThis.__popNopeCore;
 
 // YouTube serves ads itself and stops working for people who block them.
 const skip = { excludedInitiatorDomains: ['youtube.com', 'youtube-nocookie.com'] };

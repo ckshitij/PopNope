@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "ClickGuard",
-  "version": "1.1.0",
+  "name": "PopNope: Pop-up & Video Ad Blocker",
+  "short_name": "PopNope",
+  "version": "1.2.0",
   "description": "Stops unwanted pop-ups, video ads and redirects. Turn it on or off for each website, and see errors and security concerns.",
   "minimum_chrome_version": "119",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": {
-    "default_title": "ClickGuard",
+    "default_title": "PopNope",
     "default_popup": "ui/popup.html",
     "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
   },

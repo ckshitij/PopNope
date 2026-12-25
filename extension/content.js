@@ -5,7 +5,7 @@
  */
 (() => {
   'use strict';
-  const C = globalThis.__clickGuardCore;
+  const C = globalThis.__popNopeCore;
   const isTop = window === window.top;
   let cfg = { mode: 'off', allow: [], topSite: '', grantUntil: 0 }; // off until settings arrive
 
@@ -33,7 +33,7 @@
   /* ---------- Channel to page-guard.js ---------- */
   let channel = '';
   const toPage = (msg) => channel && document.dispatchEvent(new CustomEvent(channel + '<', { detail: JSON.stringify(msg) }));
-  document.addEventListener('cg-hello', (e) => {
+  document.addEventListener('pn-hello', (e) => {
     channel = String(e.detail);
     document.addEventListener(channel + '>', (ev) => {
       let m; try { m = JSON.parse(ev.detail); } catch { return; }
@@ -44,7 +44,7 @@
     });
     toPage({ ack: true });
   }, { once: true });
-  document.dispatchEvent(new CustomEvent('cg-ready'));
+  document.dispatchEvent(new CustomEvent('pn-ready'));
 
   /* ---------- Clicks ---------- */
   const frameSite = () => C.siteOfUrl(location.href) || C.siteOfUrl(self.origin);
@@ -188,17 +188,18 @@
   const CSS_TEXT = `
     :host { all: initial; }
     .card { box-sizing: border-box; width: 340px; max-width: calc(100vw - 32px); padding: 14px 14px 12px 16px; border-radius: 12px;
-      font: 13px/1.45 system-ui, sans-serif; color: #18211f; background: #fff; border: 1px solid #cfd8d5; box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
+      font: 13px/1.45 system-ui, sans-serif; color: #171b34; background: #fff; border: 1px solid #d8dbea; border-top: 4px solid #ffc83d; box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
     .head { display: flex; gap: 8px; align-items: start; }
     b { flex: 1; font-size: 14px; font-weight: 650; }
-    p { margin: 4px 0 0; color: #4d5a56; } .to { overflow-wrap: anywhere; color: #18211f; }
+    .brand { margin: 0 0 2px; font-size: 12px; font-weight: 600; }
+    p { margin: 4px 0 0; color: #555b78; } .to { overflow-wrap: anywhere; color: #171b34; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    button { font: 600 13px system-ui, sans-serif; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #b9c5c1; background: #fff; color: #18211f; cursor: pointer; }
-    button:hover { background: #eef3f1; } button:focus-visible { outline: 2px solid #0b6b57; outline-offset: 2px; }
+    button { font: 600 13px system-ui, sans-serif; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #bcc2dc; background: #fff; color: #171b34; cursor: pointer; }
+    button:hover { background: #eceefa; } button:focus-visible { outline: 2px solid #2f4bdb; outline-offset: 2px; }
     .x { min-height: 28px; width: 28px; padding: 0; margin: -4px -4px 0 0; border: 0; font-size: 18px; line-height: 1; }
     @media (prefers-color-scheme: dark) {
-      .card { color: #e8efec; background: #1b2321; border-color: #3b4844; } p { color: #a9b7b2; } .to { color: #e8efec; }
-      button { background: #1b2321; color: #e8efec; border-color: #4a5954; } button:hover { background: #2a3532; } button:focus-visible { outline-color: #6fd3b8; } }`;
+      .card { color: #eceefb; background: #1a1f3d; border-color: #ffc83d #343b62 #343b62; } p { color: #a9afcd; } .to { color: #eceefb; }
+      button { background: #1a1f3d; color: #eceefb; border-color: #4a5282; } button:hover { background: #272e55; } button:focus-visible { outline-color: #a3b4ff; } }`;
 
   const notice = {
     host: null, root: null, timer: 0, actions: null, watcher: null, visibleSince: 0, corner: null, unaskedShown: false,
@@ -221,7 +222,7 @@
       const close = button('×', () => {}, 'x');
       close.setAttribute('aria-label', 'Dismiss');
       head.append(el('b', '', count > 1 ? `${title} (${count} times)` : title), close);
-      card.append(head, el('p', '', why));
+      card.append(el('p', 'brand', 'PopNope'), head, el('p', '', why));
       if (dest) card.append(el('p', 'to', `Address: ${dest}`));
       const row = el('div', 'row');
       const act = (action) => () => tell({ type: 'act', action, id });

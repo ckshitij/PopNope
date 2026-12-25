@@ -1,4 +1,6 @@
-# ClickGuard
+# PopNope
+
+Say nope to pop-ups.
 
 A Chrome extension that stops clicks from opening unwanted pop-ups, ads and redirects, and blocks many video ads. You choose the level for each website, and it lists page errors and security concerns in plain language.
 
@@ -62,7 +64,11 @@ npm test               # rules
 npm run test:browser   # the real extension against hostile and normal pages
 ```
 
-Set `CLICKGUARD_CHROME` to use a Chromium you already have.
+Set `POPNOPE_CHROME` to use a Chromium you already have.
+
+## Trademarks
+
+PopNope is an independent project. It is not affiliated with or endorsed by Google, YouTube, Twitch or any company named in its lists. Those names belong to their owners and are used only to say what PopNope works with or blocks.
 
 ## License
 

@@ -1,7 +1,7 @@
 // Loads the real extension in Chromium and clicks through hostile and normal pages.
 // Sign-in checks use login.live.com because Chrome forces many other sign-in hosts onto HTTPS.
 // All *.test names (and ad domains) are answered by a local server; nothing goes online.
-// Set CLICKGUARD_CHROME to use a specific Chromium, and SHOTS to a folder for screenshots.
+// Set POPNOPE_CHROME to use a specific Chromium, and SHOTS to a folder for screenshots.
 // To run one check: GROUP=0 ONLY='part of its name' node tests/browser.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -30,7 +30,7 @@ if (group === undefined) {
 
 // Work on a copy: Chrome writes compiled rules into the folder it loads, and
 // several browsers doing that in one folder break each other.
-const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'clickguard-'));
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'popnope-'));
 const ext = path.join(temp, 'extension');
 fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension'), ext, { recursive: true, filter: (f) => !f.includes('_metadata') });
 const base = '<!doctype html><title>t</title><body style="margin:0;height:900px"><h1>Test page</h1><p id=text>Some text</p>';
@@ -40,7 +40,7 @@ const pages = {
   '/overlay': `${base}<button id=b onclick="window.hit=1">Real button</button><a id=o href="http://other.test/ad" target=_blank style="position:fixed;inset:0;z-index:9"></a>`,
   '/synthetic': `${base}<script>onclick=()=>{const a=document.createElement('a');a.href='http://other.test/ad';a.target='_blank';a.click();const c=document.createElement('a');c.href='http://other.test/ad2';c.target='_blank';c.dispatchEvent(new MouseEvent('click',{bubbles:true}))}</script>`,
   '/cleanframe': `${base}<script>onclick=()=>{const f=document.createElement('iframe');document.body.append(f);f.contentWindow.open('http://other.test/ad')}</script>`,
-  '/tamper': `${base}<script>window.sawCore='__clickGuardCore' in window;document.addEventListener('cg-hello',e=>window.leak=e.detail);document.dispatchEvent(new CustomEvent('cg-ready'));onclick=()=>window.open('http://other.test/ad')</script>`,
+  '/tamper': `${base}<script>window.sawCore='__popNopeCore' in window;document.addEventListener('pn-hello',e=>window.leak=e.detail);document.dispatchEvent(new CustomEvent('pn-ready'));onclick=()=>window.open('http://other.test/ad')</script>`,
   '/tabunder': `${base}<button id=b onclick="window.open('/plain');location.href='http://other.test/ad'">Go</button>`,
   '/blank': `${base}<button id=b onclick="const w=window.open('');setTimeout(()=>{w.location='http://popads.net/x'},300)">Go</button>`,
   '/good': `${base}<a id=l href="http://other.test/article" target=_blank>Article</a> <a id=same href="http://other.test/article">Same tab</a>
@@ -73,7 +73,7 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 
 const profile = path.join(temp, 'profile');
 const ctx = await chromium.launchPersistentContext(profile, {
-  executablePath: process.env.CLICKGUARD_CHROME || undefined, headless: false, viewport: { width: 1000, height: 700 },
+  executablePath: process.env.POPNOPE_CHROME || undefined, headless: false, viewport: { width: 1000, height: 700 },
   args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable',
     `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`],
 });

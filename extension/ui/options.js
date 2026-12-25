@@ -3,7 +3,7 @@ const LEVELS = { off: 'Off', balanced: 'Balanced', strict: 'Strict' };
 const DEFAULT_HINT = {
   balanced: 'Stops ads, hijacked clicks and forced redirects. Normal links and sign-in windows still work.',
   strict: 'Only links you click can open new tabs, plus well-known sign-in windows.',
-  off: 'ClickGuard only works on websites you turn on yourself.',
+  off: 'PopNope only works on websites you turn on yourself.',
 };
 let state = { settings: null, log: [] };
 let limit = 50;
@@ -81,7 +81,7 @@ $('clear').onclick = async () => {
 $('export').onclick = () => {
   const rows = state.log.map((i) => ({ time: new Date(i.time).toISOString(), website: i.site, type: GROUP[i.kind], what: C.describe(i).title, why: C.describe(i).why, address: i.dest, detail: i.text, count: i.count }));
   const href = URL.createObjectURL(new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' }));
-  el('a', { href, download: 'clickguard-activity.json' }).click();
+  el('a', { href, download: 'popnope-activity.json' }).click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
 

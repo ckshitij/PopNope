@@ -5,8 +5,8 @@
  */
 (() => {
   'use strict';
-  const C = globalThis.__clickGuardCore;
-  delete globalThis.__clickGuardCore; // leave nothing for the page to find
+  const C = globalThis.__popNopeCore;
+  delete globalThis.__popNopeCore; // leave nothing for the page to find
 
   // Keep the originals, in case the page replaces them later.
   const { apply, getOwnPropertyDescriptor } = Reflect;
@@ -26,11 +26,11 @@
   const channel = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const emit = (type, detail) => apply(nativeDispatch, doc, [new NativeCustomEvent(type, { detail })]);
   const send = (msg) => emit(channel + '>', stringify(msg));
-  const hello = () => emit('cg-hello', channel);
-  doc.addEventListener('cg-ready', hello);
+  const hello = () => emit('pn-hello', channel);
+  doc.addEventListener('pn-ready', hello);
   doc.addEventListener(channel + '<', (e) => {
     const msg = parse(apply(getDetail, e, []));
-    if (msg.ack) doc.removeEventListener('cg-ready', hello);
+    if (msg.ack) doc.removeEventListener('pn-ready', hello);
     else cfg = msg;
   });
   hello();

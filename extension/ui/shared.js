@@ -1,6 +1,6 @@
 'use strict';
 // Page text is only ever added with textContent, so it can never run as code here.
-const C = globalThis.__clickGuardCore;
+const C = globalThis.__popNopeCore;
 const $ = (id) => document.getElementById(id);
 const ask = (type, data = {}) => chrome.runtime.sendMessage({ type, ...data });
 
