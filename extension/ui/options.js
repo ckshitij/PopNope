@@ -13,16 +13,20 @@ async function load() {
   const s = state.settings;
   $('defaultMode').value = s.defaultMode;
   $('defaultHint').textContent = DEFAULT_HINT[s.defaultMode];
+  $('blockVideoAds').checked = s.blockVideoAds;
   $('notices').checked = s.notices;
   $('recordErrors').checked = s.recordErrors;
 
-  const sites = Object.entries(s.sites).sort(([a], [b]) => a.localeCompare(b));
+  const names = new Set([...Object.keys(s.sites), ...Object.keys(s.video)]);
+  const sites = [...names].map((site) => [site, s.sites[site] ?? s.defaultMode]).sort(([a], [b]) => a.localeCompare(b));
   $('sites').replaceChildren(...sites.map(([site, mode]) => {
     const select = el('select', { ariaLabel: `Protection level for ${site}` },
       ...Object.entries(LEVELS).map(([value, textContent]) => el('option', { value, textContent })));
     select.value = mode;
     select.onchange = () => ask('setSite', { site, mode: select.value });
-    return line(site, select, removeButton(site, () => ask('setSite', { site, mode: null })));
+    const video = el('input', { type: 'checkbox', checked: mode !== 'off' && (s.video[site] ?? s.blockVideoAds), disabled: mode === 'off' });
+    video.onchange = () => ask('setVideo', { site, on: video.checked });
+    return line(site, el('label', { className: 'check' }, video, 'Block video ads'), select, removeButton(site, () => ask('setSite', { site, mode: null })));
   }));
   $('noSites').hidden = sites.length > 0;
 
@@ -50,8 +54,8 @@ function renderLog() {
   $('export').disabled = $('clear').disabled = !state.log.length;
 }
 
-const general = () => ask('setGeneral', { defaultMode: $('defaultMode').value, notices: $('notices').checked, recordErrors: $('recordErrors').checked });
-for (const id of ['defaultMode', 'notices', 'recordErrors']) $(id).onchange = general;
+const general = () => ask('setGeneral', { defaultMode: $('defaultMode').value, blockVideoAds: $('blockVideoAds').checked, notices: $('notices').checked, recordErrors: $('recordErrors').checked });
+for (const id of ['defaultMode', 'blockVideoAds', 'notices', 'recordErrors']) $(id).onchange = general;
 $('filter').onchange = $('search').oninput = () => { limit = 50; renderLog(); };
 $('more').onclick = () => { limit += 50; renderLog(); };
 

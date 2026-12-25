@@ -28,6 +28,13 @@
     tsyndicate.com plugrush.com ero-advertising.com adspyglass.com clickaine.com galaksion.com
     doubleclick.net googleadservices.com googlesyndication.com adnxs.com zedo.com`);
 
+  // Companies that deliver video ads, and players that exist to show them.
+  const VIDEO_AD_HOSTS = words(`
+    2mdn.net fwmrm.net spotxchange.com spotx.tv teads.tv tremorhub.com innovid.com unrulymedia.com springserve.com
+    stickyadstv.com btrll.com adap.tv liverail.com yumenetworks.com serving-sys.com smartclip.net extremereach.io
+    connatix.com primis.tech sekindo.com aniview.com adplayer.pro vidoomy.com vidazoo.com vdo.ai
+    exosrv.com exdynsrv.com magsrv.com tsyndicate.com trafficjunky.net`);
+
   // Sign-in, payment and share windows that sites legitimately open.
   const TRUSTED_HOSTS = words(`
     accounts.google.com appleid.apple.com login.microsoftonline.com login.live.com github.com gitlab.com
@@ -184,16 +191,29 @@
     'resource': ['File failed to load', 'An image, script or style could not be loaded.'],
   };
 
+  const VIDEO = {
+    'video-ad': ['Video ad blocked', 'The page tried to load a video ad or an ad player.'],
+    'video-sdk': ['Video ad player replaced', 'An empty stand-in took its place, so the video can start without ads.'],
+  };
+
+  /** What kind of video ad file is this? Returns a VIDEO key or ''. */
+  function videoAd(url) {
+    const u = parse(url);
+    if (!isWeb(u)) return '';
+    if (u.hostname === 'imasdk.googleapis.com') return /^\/js\/sdkloader\/ima3(_debug)?\.js/.test(u.pathname) ? 'video-sdk' : '';
+    return inList(u.hostname, VIDEO_AD_HOSTS) ? 'video-ad' : '';
+  }
+
   /** Turn a stored record into { title, why, severity }. */
   function describe(item) {
     if (item.kind === 'security') { const [severity, title, why] = ISSUES[item.code]; return { severity, title, why }; }
-    const [title, why] = (item.kind === 'error' ? ERRORS : REASONS)[item.code];
+    const [title, why] = ({ error: ERRORS, video: VIDEO }[item.kind] ?? REASONS)[item.code];
     return { title, why, severity: item.kind === 'error' ? 'low' : 'blocked' };
   }
 
   const api = Object.freeze({
     siteOf, siteOfUrl, parse, isWeb, cleanUrl, cleanText, decide, decideRedirect, trackGestures,
-    describe, REASONS, ISSUES, ERRORS, MODES: ['off', 'balanced', 'strict'],
+    describe, videoAd, VIDEO, VIDEO_AD_HOSTS, REASONS, ISSUES, ERRORS, MODES: ['off', 'balanced', 'strict'],
   });
   Object.defineProperty(globalThis, '__clickGuardCore', { value: api, configurable: true });
 })();

@@ -28,7 +28,11 @@ if (group === undefined) {
   process.exit(bad ? 1 : 0);
 }
 
-const ext = path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension');
+// Work on a copy: Chrome writes compiled rules into the folder it loads, and
+// several browsers doing that in one folder break each other.
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'clickguard-'));
+const ext = path.join(temp, 'extension');
+fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension'), ext, { recursive: true, filter: (f) => !f.includes('_metadata') });
 const base = '<!doctype html><title>t</title><body style="margin:0;height:900px"><h1>Test page</h1><p id=text>Some text</p>';
 const pages = {
   '/hijack': `${base}<button id=b>Play</button><script>document.addEventListener('click',()=>{window.r=window.open('http://other.test/ad?secret=1')})</script>`,
@@ -50,15 +54,25 @@ const pages = {
   '/embed': `${base}<iframe src="http://widget.test/signin" style="width:300px;height:100px"></iframe><script>onmessage=()=>window.open('http://login.live.com/login')</script>`,
   '/moveon': `${base}<button id=b onclick="window.open('/plain');location.href='/next'">Go</button>`,
   '/signin': `<body><button id=b onclick="parent.postMessage(1,'*')">Sign in</button>`,
+  '/video': `${base}<script src="http://cdn.teads.tv/player.js"></script><script src="http://cdn.other.test/lib.js"></script>
+    <script src="http://imasdk.googleapis.com/js/sdkloader/ima3.js"></script><script>
+    // What a typical player does: ask for an ad, and start the video when there is none.
+    if (window.google?.ima) { const i = google.ima; i.settings.setLocale('en'); i.settings.setSomethingNew(1);
+      new i.AdDisplayContainer(document.body).initialize(); const l = new i.AdsLoader();
+      l.addEventListener(i.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED, () => { window.ad = 1 });
+      l.addEventListener(i.AdErrorEvent.Type.AD_ERROR, (e) => { window.started = e.getError().getErrorCode() });
+      const r = new i.AdsRequest(); r.adTagUrl = 'http://x.test'; r.setAdWillAutoPlay(true); l.requestAds(r); }</script>`,
   '/plain': base,
 };
+const hosts = [];
 const server = http.createServer((q, r) => {
+  hosts.push(q.headers.host);
   const p = q.url.split('?')[0];
-  r.writeHead(p === '/missing.png' ? 404 : 200, { 'content-type': 'text/html' }).end(pages[p] ?? base);
+  r.writeHead(p === '/missing.png' ? 404 : 200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(pages[p] ?? (p.endsWith('.js') ? '' : base));
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'clickguard-'));
+const profile = path.join(temp, 'profile');
 const ctx = await chromium.launchPersistentContext(profile, {
   executablePath: process.env.CLICKGUARD_CHROME || undefined, headless: false, viewport: { width: 1000, height: 700 },
   args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable',
@@ -112,6 +126,8 @@ async function check(name, fn, everyGroup = false) {
 async function reset() {
   const { settings } = await ask('getAll');
   for (const site of Object.keys(settings.sites)) await ask('setSite', { site, mode: null });
+  for (const site of Object.keys(settings.video)) await ask('setSite', { site, mode: null });
+  await ask('setGeneral', { defaultMode: 'balanced', blockVideoAds: true });
   for (const [site, list] of Object.entries(settings.allow)) for (const dest of list) await ask('removeAllow', { site, dest });
   await ask('clearLog');
 }
@@ -277,6 +293,48 @@ await check('turning a website off and on keeps its level', async () => {
   assert.equal((await ask('getAll')).settings.sites['site.test'], 'strict');
 });
 
+const loads = async (site) => {
+  hosts.length = 0;
+  const page = await visit('/video', site);
+  await wait(300);
+  assert.ok(hosts.includes('cdn.other.test'), 'an ordinary file must load');
+  return { ad: hosts.includes('cdn.teads.tv'), started: await page.evaluate(() => window.started) };
+};
+await check('blocks video ads and lets the player start', async () => {
+  assert.deepEqual(await loads(), { ad: false, started: 1009 });
+  await recorded('video-ad'); await recorded('video-sdk');
+  assert.deepEqual((await ask('getAll')).log.filter((i) => i.code === 'resource').map((i) => `${i.site} ${i.dest}`), [], 'a blocked ad is not a page error');
+});
+await check('video ad blocking follows each website and the general settings', async () => {
+  await ask('setVideo', { site: 'site.test', on: false });
+  assert.deepEqual(await loads(), { ad: true, started: undefined });
+  assert.equal((await loads('another.test')).ad, false);
+  assert.ok(!(await codes()).includes('video-sdk') || (await ask('getAll')).log.every((i) => i.kind !== 'video' || i.site === 'another.test'));
+  await ask('setVideo', { site: 'site.test', on: true });
+  await ask('setSite', { site: 'site.test', mode: 'off' });
+  assert.equal((await loads()).ad, true, 'off means off');
+  await ask('setGeneral', { defaultMode: 'off' });
+  await ask('setSite', { site: 'site.test', mode: 'balanced' });
+  assert.equal((await loads()).ad, false, 'turned on by hand');
+  assert.equal((await loads('another.test')).ad, true, 'off by default');
+  await ask('setGeneral', { defaultMode: 'balanced', blockVideoAds: false });
+  await ask('setSite', { site: 'site.test', mode: null });
+  assert.equal((await loads()).ad, true, 'video ads allowed everywhere');
+});
+await check('video ad rules match only what they should', async () => {
+  const outcome = (url, initiator = 'https://site.test', type = 'script') => sw.evaluate(async (r) =>
+    (await chrome.declarativeNetRequest.testMatchOutcome(r)).matchedRules.map((m) => m.ruleId)[0] ?? 0, { url, initiator, type });
+  const vast = 'https://pubads.g.doubleclick.net/gampad/ads?iu=/1/x&output=xml_vast4&env=vp';
+  assert.equal(await outcome('https://s0.2mdn.net/a.mp4', undefined, 'media'), 1);
+  assert.equal(await outcome(vast, undefined, 'xmlhttprequest'), 2);
+  assert.equal(await outcome('https://imasdk.googleapis.com/js/sdkloader/ima3.js?x=1'), 3);
+  assert.equal(await outcome('https://imasdk.googleapis.com/js/sdkloader/ima3_dai.js'), 0);
+  assert.equal(await outcome('https://pubads.g.doubleclick.net/gampad/ads?iu=/1/x'), 0);
+  assert.equal(await outcome(vast, 'https://www.youtube.com', 'xmlhttprequest'), 0);
+  assert.equal(await outcome('https://www.teads.tv/', 'https://www.teads.tv'), 0);
+  assert.equal(await outcome('https://www.teads.tv/', undefined, 'main_frame'), 0);
+});
+
 await check('panel and settings page show the right things', async () => {
   const page = await visit('/hijack');
   await page.click('#text'); await wait(500);
@@ -293,11 +351,18 @@ await check('panel and settings page show the right things', async () => {
   await shot(panel, 'panel');
   await panel.click('#t-security'); assert.match(await panel.textContent('#list'), /not encrypted/);
   await panel.emulateMedia({ colorScheme: 'dark' }); await shot(panel, 'panel-dark');
+  await panel.click('#video'); await wait(400);
+  assert.match(await panel.textContent('#reload'), /apply the video ad setting/);
+  assert.equal(await panel.isVisible('#reload'), true);
+  await shot(panel, 'panel-video');
+  await panel.click('#video'); await wait(400);
+  assert.equal(await panel.isVisible('#reload'), false);
   await panel.click('#on'); await wait(400);
   assert.equal((await ask('getAll')).settings.sites['site.test'], 'off');
   await shot(panel, 'panel-off');
   await ui.fill('#addSite', 'https://www.example.co.uk/page'); await ui.click('#add button'); await wait(300);
   assert.match(await ui.textContent('#sites'), /example\.co\.uk/);
+  assert.equal(await ui.locator('#sites input:checked').count(), 0, 'nothing is blocked on websites that are off');
   await shot(ui, 'settings', { fullPage: true });
   assert.deepEqual(errs, []);
 });
@@ -305,5 +370,5 @@ await check('background worker logged no errors', () => assert.deepEqual(swError
 
 await ctx.close();
 server.close();
-fs.rmSync(profile, { recursive: true, force: true });
+fs.rmSync(temp, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

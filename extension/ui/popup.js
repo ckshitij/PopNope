@@ -4,7 +4,7 @@ const HINTS = {
   strict: 'Only links you click can open new tabs, plus well-known sign-in windows. Best for sites full of ads.',
 };
 const EMPTY = {
-  blocked: 'No pop-ups or redirects blocked on this page.',
+  blocked: 'Nothing blocked on this page.',
   security: 'No security concerns found on this page.',
   errors: 'No errors on this page.',
 };
@@ -17,7 +17,9 @@ async function load() {
   $('main').hidden = false;
   render();
   const alive = await chrome.tabs.sendMessage(tab.id, { type: 'ping' }, { frameId: 0 }).catch(() => false);
-  $('reload').hidden = !!alive || data.mode === 'off';
+  const start = !alive && data.mode !== 'off';
+  $('reloadText').textContent = start ? 'Reload this page to start protection.' : 'Reload this page to apply the video ad setting.';
+  $('reload').hidden = !start && !data.stale;
 }
 
 function render() {
@@ -27,7 +29,8 @@ function render() {
   $('on').checked = on;
   $('on').setAttribute('aria-label', `Protect ${data.site}`);
   $('card').classList.toggle('on', on);
-  $('levels').hidden = !on;
+  $('levels').hidden = $('videoRow').hidden = !on;
+  $('video').checked = data.video;
   $('found').hidden = !on;
   if (!on) return;
   document.querySelector(`[name=mode][value=${data.mode}]`).checked = true;
@@ -59,6 +62,7 @@ async function setMode(mode) {
   await load();
 }
 $('on').onchange = (e) => setMode(e.target.checked ? 'on' : 'off');
+$('video').onchange = async (e) => { await ask('setVideo', { site: data.site, on: e.target.checked }); await load(); };
 for (const r of document.querySelectorAll('[name=mode]')) r.onchange = () => setMode(r.value);
 $('settings').onclick = () => { chrome.runtime.openOptionsPage(); window.close(); };
 $('reloadBtn').onclick = () => { chrome.tabs.reload(tab.id); window.close(); };

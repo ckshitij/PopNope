@@ -1,3 +1,4 @@
 node_modules/
 .DS_Store
 *.zip
+extension/_metadata/

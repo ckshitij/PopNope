@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ClickGuard",
-  "version": "1.0.0",
-  "description": "Stops clicks from opening unwanted pop-ups, ads and redirects. Turn it on or off for each website, and see page errors and security concerns.",
+  "version": "1.1.0",
+  "description": "Stops unwanted pop-ups, video ads and redirects. Turn it on or off for each website, and see errors and security concerns.",
   "minimum_chrome_version": "119",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": {
@@ -12,7 +12,11 @@
   },
   "options_ui": { "page": "ui/options.html", "open_in_tab": true },
   "background": { "service_worker": "background.js" },
-  "permissions": ["storage", "webNavigation"],
+  "permissions": ["storage", "webNavigation", "declarativeNetRequest"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "video-ads", "enabled": true, "path": "rules/video-ads.json" }]
+  },
+  "web_accessible_resources": [{ "resources": ["ima-stub.js"], "matches": ["http://*/*", "https://*/*"] }],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     {

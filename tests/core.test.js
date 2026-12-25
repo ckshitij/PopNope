@@ -56,7 +56,15 @@ test('every code has an explanation', () => {
   for (const code of Object.keys(C.ISSUES)) assert.ok(C.describe({ kind: 'security', code }).severity);
   for (const code of Object.keys(C.ERRORS)) assert.ok(C.describe({ kind: 'error', code }).title);
 });
-test('core.page.js is an exact copy of core.js (Chrome injects a file only once per page)', () => {
-  const read = (f) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../extension', f), 'utf8');
-  assert.equal(read('core.page.js'), read('core.js'), 'run: npm run sync');
+test('files derived from core.js are up to date', () => {
+  const { files, ext } = require('../tools/sync.js');
+  for (const [name, text] of Object.entries(files)) {
+    assert.equal(require('node:fs').readFileSync(require('node:path').join(ext, name), 'utf8'), text, `${name}: run npm run sync`);
+  }
+});
+test('video ad files are recognised', () => {
+  assert.equal(C.videoAd('https://a.teads.tv/x.js'), 'video-ad');
+  assert.equal(C.videoAd('https://imasdk.googleapis.com/js/sdkloader/ima3.js'), 'video-sdk');
+  assert.equal(C.videoAd('https://imasdk.googleapis.com/js/sdkloader/ima3_dai.js'), '');
+  assert.equal(C.videoAd('https://cdn.site.test/movie.mp4'), '');
 });

@@ -1,0 +1,82 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "2mdn.net",
+        "fwmrm.net",
+        "spotxchange.com",
+        "spotx.tv",
+        "teads.tv",
+        "tremorhub.com",
+        "innovid.com",
+        "unrulymedia.com",
+        "springserve.com",
+        "stickyadstv.com",
+        "btrll.com",
+        "adap.tv",
+        "liverail.com",
+        "yumenetworks.com",
+        "serving-sys.com",
+        "smartclip.net",
+        "extremereach.io",
+        "connatix.com",
+        "primis.tech",
+        "sekindo.com",
+        "aniview.com",
+        "adplayer.pro",
+        "vidoomy.com",
+        "vidazoo.com",
+        "vdo.ai",
+        "exosrv.com",
+        "exdynsrv.com",
+        "magsrv.com",
+        "tsyndicate.com",
+        "trafficjunky.net"
+      ],
+      "domainType": "thirdParty",
+      "excludedInitiatorDomains": [
+        "youtube.com",
+        "youtube-nocookie.com"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "regexFilter": "^https?://[^/]*\\.doubleclick\\.net/gampad/.*[?&]output=[^&]*(vast|vmap)",
+      "excludedInitiatorDomains": [
+        "youtube.com",
+        "youtube-nocookie.com"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/ima-stub.js"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://imasdk\\.googleapis\\.com/js/sdkloader/ima3(_debug)?\\.js",
+      "resourceTypes": [
+        "script"
+      ],
+      "excludedInitiatorDomains": [
+        "youtube.com",
+        "youtube-nocookie.com"
+      ]
+    }
+  }
+]

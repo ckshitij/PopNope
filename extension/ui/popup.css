@@ -7,7 +7,10 @@ main { padding: 0 12px 12px; }
 .site { display: flex; align-items: center; gap: 12px; cursor: pointer; }
 .names { flex: 1; min-width: 0; }
 .names strong { display: block; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
-#status { color: var(--soft); }
+#videoRow { margin-top: 14px; }
+#videoRow b { display: block; font-weight: 600; }
+#videoRow .soft { font-size: 13px; }
+#status, .soft { color: var(--soft); }
 fieldset { border: 0; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 legend { padding: 0 0 6px; font-weight: 600; font-size: 13px; }
 fieldset label { position: relative; }

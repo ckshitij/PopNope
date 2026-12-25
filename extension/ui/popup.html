@@ -25,9 +25,11 @@
       <label><input type="radio" name="mode" value="strict"><span>Strict</span></label>
       <p id="hint"></p>
     </fieldset>
+    <label id="videoRow" class="site"><span class="names"><b>Block video ads</b><span class="soft">Turn off if a video will not play.</span></span>
+      <input id="video" class="switch" type="checkbox" role="switch"></label>
   </section>
 
-  <p id="reload" class="card reload" hidden><span>Reload this page to start protection.</span><button id="reloadBtn" class="primary">Reload</button></p>
+  <p id="reload" class="card reload" hidden><span id="reloadText"></span><button id="reloadBtn" class="primary">Reload</button></p>
 
   <section id="found">
     <div role="tablist" aria-label="Found on this page">

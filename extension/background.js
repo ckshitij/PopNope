@@ -5,7 +5,7 @@
 importScripts('core.js');
 const C = globalThis.__clickGuardCore;
 
-const DEFAULTS = { defaultMode: 'balanced', sites: {}, levels: {}, allow: {}, notices: true, recordErrors: true };
+const DEFAULTS = { defaultMode: 'balanced', sites: {}, levels: {}, allow: {}, video: {}, blockVideoAds: true, notices: true, recordErrors: true };
 const LOG_MAX = 500;
 const ITEMS_MAX = 60;
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
@@ -24,6 +24,26 @@ let settings = null;
 const getSettings = async () => structuredClone(
   settings ??= { ...DEFAULTS, ...(await chrome.storage.local.get('settings')).settings });
 const modeOf = (s, site) => own(s.sites, site) ?? s.defaultMode;
+const videoOn = (s, site) => modeOf(s, site) !== 'off' && (own(s.video, site) ?? s.blockVideoAds);
+
+// rules/video-ads.json blocks everywhere. One extra rule exempts the websites
+// where it should not. Chrome applies it from the next page load.
+async function syncVideoRule(s) {
+  const listed = [...new Set([...Object.keys(s.sites), ...Object.keys(s.video)])].filter((d) => /^[a-z0-9.-]+$/.test(d));
+  const byDefault = s.defaultMode !== 'off' && s.blockVideoAds;
+  const others = listed.filter((d) => videoOn(s, d) !== byDefault);
+  const condition = { resourceTypes: ['main_frame'] };
+  if (others.length) condition[byDefault ? 'requestDomains' : 'excludedRequestDomains'] = others;
+  const needed = !byDefault || others.length > 0;
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: [1],
+    addRules: needed ? [{ id: 1, priority: 100, action: { type: 'allowAllRequests' }, condition }] : [],
+  });
+}
+const syncNow = () => locked(async () => syncVideoRule(await getSettings()));
+chrome.runtime.onInstalled.addListener(syncNow);
+chrome.runtime.onStartup.addListener(syncNow);
+
 const grants = new Map(); // tabId -> time until which one pop-up is allowed
 
 async function configFor(tab) {
@@ -46,6 +66,7 @@ const changeSettings = (fn) => locked(async () => {
   fn(s);
   await chrome.storage.local.set({ settings: s });
   settings = s;
+  await syncVideoRule(s);
   await refreshAll();
 });
 
@@ -75,22 +96,27 @@ function merge(list, item, max) {
   return next;
 }
 
-const KINDS = { popup: C.REASONS, redirect: C.REASONS, error: C.ERRORS, security: C.ISSUES };
+const KINDS = { popup: C.REASONS, redirect: C.REASONS, error: C.ERRORS, video: C.VIDEO, security: C.ISSUES };
 
 const record = (tab, { kind, code, url, text }) => locked(async () => {
   if (!Object.hasOwn(KINDS, kind) || !Object.hasOwn(KINDS[kind], code)) return;
   const s = await getSettings();
   const site = C.siteOfUrl(tab.url);
   const mode = modeOf(s, site);
+  if (kind === 'video' && !videoOn(s, site)) {
+    if (code !== 'video-ad') return;
+    [kind, code] = ['error', 'resource']; // not blocked by us, so an ordinary failure
+  }
   if (!site || mode === 'off' || (kind === 'error' && !s.recordErrors)) return;
 
   const item = { id: crypto.randomUUID(), time: Date.now(), kind, code, site, dest: C.cleanUrl(url), text: C.cleanText(text) };
-  const blocked = kind === 'popup' || kind === 'redirect';
+  const opened = kind === 'popup' || kind === 'redirect';
+  const blocked = opened || kind === 'video';
 
   const state = await getTab(tab.id);
   if (blocked) state.blocked++;
   // The full address is needed for "Open once". It is kept in memory only.
-  const shown = merge(state.items, { ...item, full: blocked && C.isWeb(C.parse(url)) ? String(url).slice(0, 4000) : '' }, ITEMS_MAX);
+  const shown = merge(state.items, { ...item, full: opened && C.isWeb(C.parse(url)) ? String(url).slice(0, 4000) : '' }, ITEMS_MAX);
   await chrome.storage.session.set({ [tabKey(tab.id)]: state });
 
   if (!tab.incognito) { // nothing from private windows is written to disk
@@ -100,7 +126,7 @@ const record = (tab, { kind, code, url, text }) => locked(async () => {
   }
   if (blocked) {
     await badge(tab.id, mode);
-    if (s.notices) post(tab.id, { type: 'notice', id: shown.id, code, dest: item.dest, count: shown.count, canOpen: !!shown.full }, { frameId: 0 });
+    if (s.notices && opened) post(tab.id, { type: 'notice', id: shown.id, code, dest: item.dest, count: shown.count, canOpen: !!shown.full }, { frameId: 0 });
   }
 });
 
@@ -150,7 +176,9 @@ const fromPage = {
   async hello(_msg, sender) {
     // Queue the reset before anything else so it runs ahead of this page's reports,
     // but do not make the page wait for it.
-    const reset = sender.frameId === 0 && locked(() => chrome.storage.session.remove(tabKey(sender.tab.id)));
+    // "video" is remembered because a change only applies after a reload.
+    const reset = sender.frameId === 0 && locked(async () => chrome.storage.session.set({
+      [tabKey(sender.tab.id)]: { ...emptyTab(), video: videoOn(await getSettings(), C.siteOfUrl(sender.tab.url)) } }));
     const cfg = await configFor(sender.tab);
     if (reset) reset.then(() => badge(sender.tab.id, cfg.mode));
     return cfg;
@@ -178,7 +206,9 @@ const fromUI = {
   async getTab({ tabId }) {
     const tab = await chrome.tabs.get(tabId);
     const cfg = await configFor(tab);
-    return { site: cfg.topSite, mode: cfg.mode, ...(await getTab(tabId)) };
+    const state = await getTab(tabId);
+    const video = videoOn(await getSettings(), cfg.topSite);
+    return { ...state, site: cfg.topSite, mode: cfg.mode, video, stale: 'video' in state && state.video !== video };
   },
   async getAll() {
     const { log = [] } = await chrome.storage.local.get('log');
@@ -190,12 +220,16 @@ const fromUI = {
       const before = modeOf(s, site);
       const saved = own(s.levels, site);
       delete s.levels[site];
-      if (mode === null) { delete s.sites[site]; return; }
+      if (mode === null) { delete s.sites[site]; delete s.video[site]; return; }
       if (mode === 'off' && before !== 'off') s.levels[site] = before; // to return to when turned on
       else if (mode === 'off' && saved) s.levels[site] = saved;
       if (mode === 'on') mode = saved ?? (s.defaultMode === 'off' ? 'balanced' : s.defaultMode);
       s.sites[site] = mode;
     });
+  },
+  async setVideo({ site, on }) {
+    if (!validSite(site) || typeof on !== 'boolean') throw new Error('Invalid website or value');
+    await changeSettings((s) => { s.video[site] = on; });
   },
   async removeAllow({ site, dest }) {
     await changeSettings((s) => {
@@ -204,9 +238,10 @@ const fromUI = {
       if (left.length) s.allow[site] = left; else delete s.allow[site];
     });
   },
-  async setGeneral({ defaultMode, notices, recordErrors }) {
+  async setGeneral({ defaultMode, blockVideoAds, notices, recordErrors }) {
     await changeSettings((s) => {
       if (C.MODES.includes(defaultMode)) s.defaultMode = defaultMode;
+      if (typeof blockVideoAds === 'boolean') s.blockVideoAds = blockVideoAds;
       if (typeof notices === 'boolean') s.notices = notices;
       if (typeof recordErrors === 'boolean') s.recordErrors = recordErrors;
     });

@@ -21,6 +21,8 @@
         <option value="strict">Strict</option>
         <option value="off">Off</option>
       </select></label>
+    <label class="line"><span><strong>Block video ads</strong><small>Stops ads from known video ad companies. YouTube is not included. Takes effect when a page is reloaded.</small></span>
+      <input id="blockVideoAds" class="switch" type="checkbox" role="switch"></label>
     <label class="line"><span><strong>Show a notice when something is blocked</strong><small>Appears in the corner of the page, with a button to open it anyway.</small></span>
       <input id="notices" class="switch" type="checkbox" role="switch"></label>
     <label class="line"><span><strong>Record page errors</strong><small>Failed scripts and files on protected websites.</small></span>
@@ -29,7 +31,7 @@
 
   <section>
     <h2>Websites</h2>
-    <p class="lead">Websites with their own level. Everything else uses the level for new websites.</p>
+    <p class="lead">Websites with their own settings. Everything else uses the general settings above.</p>
     <form id="add">
       <input id="addSite" type="text" placeholder="example.com" aria-label="Website address" autocomplete="off" spellcheck="false">
       <select id="addMode" aria-label="Protection level">

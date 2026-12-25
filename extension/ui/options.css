@@ -10,6 +10,8 @@ section > p + p { margin-top: 10px; }
 h2 + .line { border-top: 0; }
 .line strong { font-weight: 600; overflow-wrap: anywhere; }
 .line small { display: block; font-size: 13px; }
+.check { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.check input { width: 16px; height: 16px; accent-color: var(--on); }
 .line .right { display: flex; gap: 8px; align-items: center; }
 form, .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 8px; }
 form input, .tools input { flex: 1 1 200px; min-width: 0; }

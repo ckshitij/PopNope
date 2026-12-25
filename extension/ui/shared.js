@@ -19,7 +19,7 @@ function ago(t) {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
-const GROUP = { popup: 'blocked', redirect: 'blocked', security: 'security', error: 'errors' };
+const GROUP = { popup: 'blocked', redirect: 'blocked', video: 'blocked', security: 'security', error: 'errors' };
 const SEVERITY = { high: 'High risk', medium: 'Caution', low: '', blocked: '' };
 
 function itemView(item, { showSite = false, actions = [] } = {}) {

@@ -1,11 +1,11 @@
 {
   "name": "clickguard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "type": "commonjs",
   "scripts": {
-    "sync": "cp extension/core.js extension/core.page.js",
+    "sync": "node tools/sync.js",
     "test": "node --test tests/core.test.js",
     "test:browser": "node tests/preload.mjs && node tests/browser.mjs"
   },

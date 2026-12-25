@@ -11,7 +11,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const ext = path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension');
+// Work on a copy: Chrome writes compiled rules into the folder it loads, and
+// several browsers doing that in one folder break each other.
+const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'clickguard-'));
+const ext = path.join(temp, 'extension');
+fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../extension'), ext, { recursive: true, filter: (f) => !f.includes('_metadata') });
 // Chrome derives an unpacked extension's ID from its folder. Built-in extensions
 // also have a background.js, so the ID is needed to find the right worker.
 const id = createHash('sha256').update(fs.realpathSync(ext)).digest('hex').slice(0, 32).replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
@@ -29,7 +33,7 @@ const server = http.createServer((q, r) => {
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'clickguard-'));
+const profile = path.join(temp, 'profile');
 const chrome = spawn(process.env.CLICKGUARD_CHROME || chromium.executablePath(), ['--headless=new', '--no-first-run', '--no-sandbox',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`,
   '--disable-features=HttpsUpgrades', `--host-resolver-rules=MAP *.test 127.0.0.1:${server.address().port}`, 'about:blank'], { stdio: 'ignore' });
@@ -74,5 +78,5 @@ try {
 chrome.kill();
 await new Promise((ok) => (chrome.exitCode !== null || chrome.signalCode ? ok() : chrome.on('exit', ok)));
 server.close();
-fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 process.exit(failed);

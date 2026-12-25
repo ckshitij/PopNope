@@ -135,10 +135,22 @@
     found.add(code);
     report('security', code, url);
   };
+  // The worker knows whether video ads are blocked here and drops these if not.
+  let videoReports = 20;
+  const videoFile = (el, code) => {
+    if (C.videoAd(el.src) !== code || videoReports <= 0) return false;
+    videoReports--;
+    report('video', code, el.src);
+    return true;
+  };
+  // On the document, because an element's load event never reaches the window.
+  document.addEventListener('load', (e) => { if (e.target instanceof HTMLScriptElement) videoFile(e.target, 'video-sdk'); }, true);
   let failures = 10;
   addEventListener('error', (e) => {
     const el = e.target;
-    if (el instanceof Element && failures-- > 0) report('error', 'resource', el.src || el.href || '', el.localName);
+    if (!(el instanceof Element)) return;
+    if (videoFile(el, 'video-ad')) return;
+    if (failures-- > 0) report('error', 'resource', el.src || el.href || '', el.localName);
   }, true);
   document.addEventListener('securitypolicyviolation', (e) => {
     if (e.disposition === 'enforce') concern('csp', e.blockedURI);

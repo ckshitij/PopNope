@@ -1,6 +1,6 @@
 # ClickGuard
 
-A Chrome extension that stops clicks from opening unwanted pop-ups, ads and redirects. You choose the level for each website, and it lists page errors and security concerns in plain language.
+A Chrome extension that stops clicks from opening unwanted pop-ups, ads and redirects, and blocks many video ads. You choose the level for each website, and it lists page errors and security concerns in plain language.
 
 ## Install
 
@@ -20,6 +20,8 @@ Needs Chrome 119 or later. There is no build step.
 
 A level covers a whole website, including its subdomains.
 
+**Block video ads** is a separate switch for each website, on by default. Turn it off if a video will not play. It takes effect when the page is reloaded.
+
 ## How it works
 
 | File | Role |
@@ -28,9 +30,11 @@ A level covers a whole website, including its subdomains.
 | `page-guard.js` | In the page: stops `window.open`, scripted link clicks and form submits before a window appears. |
 | `content.js` | In Chrome's isolated world: tracks real clicks, stops deceptive links and redirects, scans for concerns, shows the notice. |
 | `background.js` | Settings and log. Checks every tab that did open and closes unwanted ones. |
+| `rules/video-ads.json` | Chrome's own request blocking: stops files from known video ad companies. |
+| `ima-stub.js` | An empty stand-in for Google's video ad player. It answers "no ad", so players start the video. |
 | `ui/` | The panel and the settings page. |
 
-`core.page.js` is a copy of `core.js`, because Chrome injects a given file only once per page and both worlds need the rules. After editing `core.js`, run `npm run sync`; a test fails if they differ.
+`core.page.js` and `rules/video-ads.json` are generated from `core.js`. The first is a copy of `core.js`, because Chrome injects a given file only once per page and both worlds need the rules. After editing `core.js`, run `npm run sync`; a test fails if they are out of date.
 
 ## Security
 
@@ -44,8 +48,9 @@ A level covers a whole website, including its subdomains.
 ## Limits
 
 - Telling an ad from a wanted window is a judgement. Mistakes can be undone from the notice.
-- It does not hide ads displayed in a page or block ad network traffic.
-- Ad networks, sign-in sites and shared domain suffixes come from short built-in lists in `core.js`.
+- Video ads on YouTube are not blocked, nor are ads stitched into the video itself, as on Twitch and some live TV.
+- It does not hide banner ads.
+- Ad networks, video ad companies, sign-in sites and shared domain suffixes come from short built-in lists in `core.js`.
 - Security checks are hints, not a malware scan.
 
 ## Tests
