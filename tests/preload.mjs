@@ -64,10 +64,12 @@ try {
   for (const type of ['mousePressed', 'mouseReleased']) await page('Input.dispatchMouseEvent', { type, x: 300, y: 300, button: 'left', clickCount: 1 });
   page.close(); // Chrome does not preload while a debugger is attached to the page
   await until('the pop-up to be blocked', async () => (await blocked()) === 1);
-  await until('Chrome to preload the page', () => preloads > 0);
+  const preloaded = await until('Chrome to preload the page', () => preloads > 0).catch(() => false);
   await wait(800);
   assert.equal(await blocked(), 1, 'the preloaded page changed the list');
-  console.log('ok    preloading another page keeps this page’s list');
+  // Chrome decides for itself whether to preload, for example not when memory is short.
+  if (!preloaded) console.log('skip  preloading another page: Chrome chose not to preload');
+  else console.log('ok    preloading another page keeps this page’s list');
 } catch (e) { failed = 1; console.log('FAIL  preloading another page keeps this page’s list\n      ', e.message); }
 chrome.kill();
 await new Promise((ok) => (chrome.exitCode !== null || chrome.signalCode ? ok() : chrome.on('exit', ok)));

@@ -1,4 +1,5 @@
 // Loads the real extension in Chromium and clicks through hostile and normal pages.
+// Sign-in checks use login.live.com because Chrome forces many other sign-in hosts onto HTTPS.
 // All *.test names (and ad domains) are answered by a local server; nothing goes online.
 // Set CLICKGUARD_CHROME to use a specific Chromium, and SHOTS to a folder for screenshots.
 // To run one check: GROUP=0 ONLY='part of its name' node tests/browser.mjs
@@ -39,14 +40,14 @@ const pages = {
   '/tabunder': `${base}<button id=b onclick="window.open('/plain');location.href='http://other.test/ad'">Go</button>`,
   '/blank': `${base}<button id=b onclick="const w=window.open('');setTimeout(()=>{w.location='http://popads.net/x'},300)">Go</button>`,
   '/good': `${base}<a id=l href="http://other.test/article" target=_blank>Article</a> <a id=same href="http://other.test/article">Same tab</a>
-    <button id=b onclick="window.open('/plain')">Help</button> <button id=s onclick="window.open('http://accounts.google.com/login','s','width=400,height=400')">Sign in</button>
+    <button id=b onclick="window.open('/plain')">Help</button> <button id=s onclick="window.open('http://login.live.com/login','s','width=400,height=400')">Sign in</button>
     <button id=x onclick="window.open('http://other.test/docs')">Docs</button><form action="/plain" target=_blank><button id=f>Send</button></form>`,
   '/adlink': `${base}<a id=l href="http://click.popads.net/x">Download</a>`,
   '/issues': `${base}<form action="http://other.test/login"><input type=password></form><img src="/missing.png"><script>setTimeout(()=>{throw new Error('broke http://a.test/x?token=abc <img src=x>')},50);Promise.reject(new Error('nope'))</script>`,
   '/loop': `${base}<script>let n=0;setInterval(()=>window.open('http://other.test/ad'+(n++)),10)</script>`,
   '/named': `${base}<iframe name=view></iframe><button id=b onclick="window.open('http://other.test/in','view')">Show</button><button id=c onclick="const a=document.createElement('a');a.href='http://other.test/in2';a.target='view';a.click()">Show</button>`,
   '/two': `${base}<script>onclick=()=>{window.open('http://other.test/ad');setTimeout(()=>window.open('http://evil.test/ad'),1500)}</script>`,
-  '/embed': `${base}<iframe src="http://widget.test/signin" style="width:300px;height:100px"></iframe><script>onmessage=()=>window.open('http://accounts.google.com/login')</script>`,
+  '/embed': `${base}<iframe src="http://widget.test/signin" style="width:300px;height:100px"></iframe><script>onmessage=()=>window.open('http://login.live.com/login')</script>`,
   '/moveon': `${base}<button id=b onclick="window.open('/plain');location.href='/next'">Go</button>`,
   '/signin': `<body><button id=b onclick="parent.postMessage(1,'*')">Sign in</button>`,
   '/plain': base,
@@ -161,6 +162,7 @@ await check('stops the original tab being redirected', async () => {
   const page = await visit('/tabunder');
   await page.click('#b');
   await recorded('tab-under');
+  await until('its own pop-up', () => others(page).length === 1); // or it would show up in the next check
   assert.match(page.url(), /site\.test\/tabunder/);
 });
 
@@ -169,7 +171,7 @@ await check('opens a link with Cmd/Ctrl-click', () => opens('/good', '#same', /o
 await check('opens a link with middle click', () => opens('/good', '#same', /other\.test\/article/, { button: 'middle' }));
 await check('opens a same-site window from a button', () => opens('/good', '#b', /site\.test\/plain/));
 await check('opens another site from a button', () => opens('/good', '#x', /other\.test\/docs/));
-await check('opens a sign-in window', () => opens('/good', '#s', /accounts\.google\.com/));
+await check('opens a sign-in window', () => opens('/good', '#s', /login\.live\.com/));
 await check('opens a form in a new tab', () => opens('/good', '#f', /site\.test\/plain/));
 await check('follows a normal link in the same tab', async () => {
   const page = await visit('/good'); await page.click('#same'); await wait(500);
@@ -180,7 +182,7 @@ await check('strict blocks buttons but not links or sign-in', async () => {
   await ask('setSite', { site: 'site.test', mode: 'strict' });
   await blocked('/good', 'strict', (p) => p.click('#x'));
   await opens('/good', '#l', /other\.test/);
-  await opens('/good', '#s', /accounts\.google\.com/);
+  await opens('/good', '#s', /login\.live\.com/);
 });
 await check('off lets everything through and records nothing, for that website only', async () => {
   await ask('setSite', { site: 'site.test', mode: 'off' });
@@ -267,7 +269,7 @@ await check('opening something in an embedded frame is not a pop-up', async () =
 await check('sign-in from an embedded button works', async () => {
   const page = await visit('/embed');
   await page.frames().find((f) => f.url().includes('signin')).click('#b');
-  await until('the sign-in window', () => /accounts\.google/.test(others(page)[0])); await wait(400);
+  await until('the sign-in window', () => /login\.live/.test(others(page)[0])); await wait(400);
   assert.equal(others(page).length, 1);
 });
 await check('turning a website off and on keeps its level', async () => {
