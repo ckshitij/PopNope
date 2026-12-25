@@ -67,6 +67,10 @@ npm run test:browser   # the real extension against hostile and normal pages
 
 Set `POPNOPE_CHROME` to use a Chromium you already have.
 
+## Publishing
+
+`npm run package` tests the rules and builds the file to upload in `dist/`. The store text and images are in `store/`. See also the [privacy policy](PRIVACY.md).
+
 ## Trademarks
 
 PopNope is an independent project. It is not affiliated with or endorsed by Google, YouTube, Twitch or any company named in its lists. Those names belong to their owners and are used only to say what PopNope works with or blocks.

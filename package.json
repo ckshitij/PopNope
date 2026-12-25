@@ -6,6 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "sync": "node tools/sync.js",
+    "package": "npm test && node tools/package.js",
     "test": "node --test tests/core.test.js",
     "test:browser": "node tests/preload.mjs && node tests/browser.mjs"
   },
