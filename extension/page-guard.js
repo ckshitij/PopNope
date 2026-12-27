@@ -47,7 +47,7 @@
     const site = frameSite();
     const code = C.decide({
       mode: cfg.mode, kind: 'open', url, gesture: g, allow: cfg.allow,
-      frameSite: site, topSite: cfg.topSite || site,
+      frameSite: site, topSite: cfg.topSite || site, noAddress: window !== top && location.protocol === 'about:',
       docLevel: !!at && (at === window || at === doc || at === doc.documentElement || at === doc.body),
     });
     if (code) { send({ kind: 'popup', code, url }); return true; }

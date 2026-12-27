@@ -24,23 +24,31 @@ let settings = null;
 const getSettings = async () => structuredClone(
   settings ??= { ...DEFAULTS, ...(await chrome.storage.local.get('settings')).settings });
 const modeOf = (s, site) => own(s.sites, site) ?? s.defaultMode;
+// "video" and "blockVideoAds" cover all ads. They keep their first names so that
+// settings saved by earlier versions still apply.
 const videoOn = (s, site) => modeOf(s, site) !== 'off' && (own(s.video, site) ?? s.blockVideoAds);
 
-// rules/video-ads.json blocks everywhere. One extra rule exempts the websites
-// where it should not. Chrome applies it from the next page load.
-async function syncVideoRule(s) {
-  const listed = [...new Set([...Object.keys(s.sites), ...Object.keys(s.video)])].filter((d) => /^[a-z0-9.-]+$/.test(d));
-  const byDefault = s.defaultMode !== 'off' && s.blockVideoAds;
-  const others = listed.filter((d) => videoOn(s, d) !== byDefault);
+// rules/ads.json blocks everywhere. Two extra rules exempt websites: 1 from
+// ad blocking, 2 from everything. Chrome applies them from the next page load.
+function exemption(id, priority, listed, byDefault, isOn) {
+  const others = listed.filter((d) => isOn(d) !== byDefault);
+  if (byDefault && !others.length) return [];
   const condition = { resourceTypes: ['main_frame'] };
   if (others.length) condition[byDefault ? 'requestDomains' : 'excludedRequestDomains'] = others;
-  const needed = !byDefault || others.length > 0;
+  return [{ id, priority, action: { type: 'allowAllRequests' }, condition }];
+}
+async function syncRules(s) {
+  const listed = [...new Set([...Object.keys(s.sites), ...Object.keys(s.video)])].filter((d) => /^[a-z0-9.-]+$/.test(d));
+  const on = s.defaultMode !== 'off';
   await chrome.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: [1],
-    addRules: needed ? [{ id: 1, priority: 100, action: { type: 'allowAllRequests' }, condition }] : [],
+    removeRuleIds: [1, 2],
+    addRules: [
+      ...exemption(1, 100, listed, on && s.blockVideoAds, (d) => videoOn(s, d)),
+      ...exemption(2, 300, listed, on, (d) => modeOf(s, d) !== 'off'),
+    ],
   });
 }
-const syncNow = () => locked(async () => syncVideoRule(await getSettings()));
+const syncNow = () => locked(async () => syncRules(await getSettings()));
 chrome.runtime.onInstalled.addListener(syncNow);
 chrome.runtime.onStartup.addListener(syncNow);
 
@@ -66,7 +74,7 @@ const changeSettings = (fn) => locked(async () => {
   fn(s);
   await chrome.storage.local.set({ settings: s });
   settings = s;
-  await syncVideoRule(s);
+  await syncRules(s);
   await refreshAll();
 });
 
@@ -96,7 +104,7 @@ function merge(list, item, max) {
   return next;
 }
 
-const KINDS = { popup: C.REASONS, redirect: C.REASONS, error: C.ERRORS, video: C.VIDEO, security: C.ISSUES };
+const KINDS = { popup: C.REASONS, redirect: C.REASONS, error: C.ERRORS, video: C.VIDEO, ad: C.ADS, security: C.ISSUES };
 
 const record = (tab, { kind, code, url, text }) => locked(async () => {
   if (!Object.hasOwn(KINDS, kind) || !Object.hasOwn(KINDS[kind], code)) return;
@@ -104,14 +112,14 @@ const record = (tab, { kind, code, url, text }) => locked(async () => {
   const site = C.siteOfUrl(tab.url);
   const mode = modeOf(s, site);
   if (kind === 'video' && !videoOn(s, site)) {
-    if (code !== 'video-ad') return;
+    if (code === 'video-sdk') return;
     [kind, code] = ['error', 'resource']; // not blocked by us, so an ordinary failure
   }
   if (!site || mode === 'off' || (kind === 'error' && !s.recordErrors)) return;
 
   const item = { id: crypto.randomUUID(), time: Date.now(), kind, code, site, dest: C.cleanUrl(url), text: C.cleanText(text) };
   const opened = kind === 'popup' || kind === 'redirect';
-  const blocked = opened || kind === 'video';
+  const blocked = opened || kind === 'video' || kind === 'ad';
 
   const state = await getTab(tab.id);
   if (blocked) state.blocked++;

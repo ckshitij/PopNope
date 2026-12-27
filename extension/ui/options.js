@@ -25,7 +25,7 @@ async function load() {
     select.onchange = () => ask('setSite', { site, mode: select.value });
     const video = el('input', { type: 'checkbox', checked: mode !== 'off' && (s.video[site] ?? s.blockVideoAds), disabled: mode === 'off' });
     video.onchange = () => ask('setVideo', { site, on: video.checked });
-    return line(site, el('label', { className: 'check' }, video, 'Block video ads'), select, removeButton(site, () => ask('setSite', { site, mode: null })));
+    return line(site, el('label', { className: 'check' }, video, 'Block ads'), select, removeButton(site, () => ask('setSite', { site, mode: null })));
   }));
   $('noSites').hidden = sites.length > 0;
 

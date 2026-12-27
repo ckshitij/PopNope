@@ -18,7 +18,7 @@ async function load() {
   render();
   const alive = await chrome.tabs.sendMessage(tab.id, { type: 'ping' }, { frameId: 0 }).catch(() => false);
   const start = !alive && data.mode !== 'off';
-  $('reloadText').textContent = start ? 'Reload this page to start protection.' : 'Reload this page to apply the video ad setting.';
+  $('reloadText').textContent = start ? 'Reload this page to start protection.' : 'Reload this page to apply the ad setting.';
   $('reload').hidden = !start && !data.stale;
 }
 

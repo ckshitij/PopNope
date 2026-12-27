@@ -44,6 +44,13 @@ test('redirects', () => {
   assert.equal(go({}), '');
   assert.equal(go({ gesture: g({ opened: 1 }) }), 'tab-under');
   assert.equal(go({ url: 'https://popcash.net/' }), 'ad-network');
+  assert.equal(go({ gesture: g() }), 'click-redirect');
+  assert.equal(go({ gesture: g({ control: true, blocked: true }) }), 'click-redirect');
+  assert.equal(go({ gesture: g({ control: true, inFrame: true }) }), 'click-redirect');
+  assert.equal(go({ gesture: g({ control: true }) }), '', 'a button may lead to another website');
+  assert.equal(go({ gesture: g({ link: other, blocked: true }) }), '', 'the link that was clicked');
+  assert.equal(go({ gesture: g(), now: 9000 }), '');
+  assert.equal(go({ gesture: g(), url: 'https://accounts.google.com/o' }), '');
   assert.equal(go({ url: 'https://site.test/b', gesture: g({ opened: 1 }) }), '');
 });
 test('private parts of addresses are removed', () => {
@@ -53,6 +60,7 @@ test('private parts of addresses are removed', () => {
 });
 test('every code has an explanation', () => {
   for (const code of Object.keys(C.REASONS)) assert.ok(C.describe({ kind: 'popup', code }).why);
+  for (const code of Object.keys(C.ADS)) assert.ok(C.describe({ kind: 'ad', code }).why);
   for (const code of Object.keys(C.ISSUES)) assert.ok(C.describe({ kind: 'security', code }).severity);
   for (const code of Object.keys(C.ERRORS)) assert.ok(C.describe({ kind: 'error', code }).title);
 });
@@ -62,11 +70,43 @@ test('files derived from core.js are up to date', () => {
     assert.equal(require('node:fs').readFileSync(require('node:path').join(ext, name), 'utf8'), text, `${name}: run npm run sync`);
   }
 });
-test('video ad files are recognised', () => {
-  assert.equal(C.videoAd('https://a.teads.tv/x.js'), 'video-ad');
-  assert.equal(C.videoAd('https://imasdk.googleapis.com/js/sdkloader/ima3.js'), 'video-sdk');
-  assert.equal(C.videoAd('https://imasdk.googleapis.com/js/sdkloader/ima3_dai.js'), '');
-  assert.equal(C.videoAd('https://cdn.site.test/movie.mp4'), '');
+test('ad files are recognised', () => {
+  assert.equal(C.adFile('https://a.teads.tv/x.js'), 'video-ad');
+  assert.equal(C.adFile('https://imasdk.googleapis.com/js/sdkloader/ima3.js'), 'video-sdk');
+  assert.equal(C.adFile('https://imasdk.googleapis.com/js/sdkloader/ima3_dai.js'), '');
+  assert.equal(C.adFile('https://cdn.site.test/movie.mp4'), '');
+  assert.equal(C.adFile('https://cdn.taboola.com/a.js'), 'ad-file');
+  assert.equal(C.adFile('https://securepubads.g.doubleclick.net/tag/js/gpt.js'), 'ad-file');
+  assert.equal(C.adFile('https://accounts.google.com/a.js'), '');
+});
+test('pop-up network scripts are recognised by their address', () => {
+  assert.ok(C.isAdScript('https://ib.random-name.test/rUkM2F4aGosY/153701', 'site.test'));
+  assert.ok(C.isAdScript('https://x.test/rUkM2F4aGosY/153701?a=1', 'site.test'));
+  for (const url of ['https://site.test/rUkM2F4aGosY/153701', 'https://cdn.test/npm/jquery/153701', 'https://cdn.test/widget2/12345',
+    'https://cdn.test/rUkM2F4aGosY/153701/app.js', 'https://cdn.test/a/rUkM2F4aGosY/153701', 'https://cdn.test/libs/Swiper/5.4.5/js/swiper.min.js']) {
+    assert.ok(!C.isAdScript(url, 'site.test'), url);
+  }
+});
+test('frames without an address may open links and sign-in, not other windows', () => {
+  const inFrame = (o) => open({ noAddress: true, gesture: g({ control: true }), ...o });
+  assert.equal(inFrame({ url: other }), 'frame');
+  assert.equal(inFrame({ url: other, gesture: g({ control: true, link: other }) }), '');
+  assert.equal(inFrame({ url: 'https://accounts.google.com/o' }), '');
+  assert.equal(inFrame({ url: 'https://site.test/help' }), '');
+});
+test('boxes over the page: ads are told apart from ordinary ones', () => {
+  const ad = (signs, mode = 'balanced') => C.isAdLayer(signs, mode);
+  const chat = { topmost: true, uninvited: true, frame: true };
+  assert.ok(ad({ outside: true, topmost: true, uninvited: true, frame: true }));
+  assert.ok(ad({ topmost: true, uninvited: true, lure: true }), 'a fake robot check needs no frame');
+  assert.ok(!ad(chat)); assert.ok(!ad(chat, 'strict')); assert.ok(!ad({ ...chat, opener: true }));
+  assert.ok(ad({ ...chat, opener: true }, 'strict'));
+  assert.ok(!ad({ outside: true, topmost: true, uninvited: true }, 'strict'), 'no frame and no lure');
+  assert.ok(!ad({ outside: true, topmost: true, uninvited: true, frame: true, lure: true }, 'off'));
+});
+test('fake robot checks are recognised by their wording', () => {
+  for (const t of ['Click Allow if you are not a robot', 'Press "Allow" to verify that you are human', 'Tap Allow to watch the video']) assert.ok(C.isLure(t), t);
+  for (const t of ['I am not a robot', 'Click Allow to use your camera and microphone', 'Allow all cookies', 'We allow robots']) assert.ok(!C.isLure(t), t);
 });
 test('every script in the extension has valid syntax', () => {
   const fs = require('node:fs');

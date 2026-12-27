@@ -1,0 +1,161 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "2mdn.net",
+        "fwmrm.net",
+        "spotxchange.com",
+        "spotx.tv",
+        "teads.tv",
+        "tremorhub.com",
+        "innovid.com",
+        "unrulymedia.com",
+        "springserve.com",
+        "stickyadstv.com",
+        "btrll.com",
+        "adap.tv",
+        "liverail.com",
+        "yumenetworks.com",
+        "serving-sys.com",
+        "smartclip.net",
+        "extremereach.io",
+        "connatix.com",
+        "primis.tech",
+        "sekindo.com",
+        "aniview.com",
+        "adplayer.pro",
+        "vidoomy.com",
+        "vidazoo.com",
+        "vdo.ai",
+        "exosrv.com",
+        "exdynsrv.com",
+        "magsrv.com",
+        "tsyndicate.com",
+        "trafficjunky.net",
+        "googletagservices.com",
+        "adservice.google.com",
+        "amazon-adsystem.com",
+        "criteo.com",
+        "criteo.net",
+        "taboola.com",
+        "outbrain.com",
+        "revcontent.com",
+        "mgid.com",
+        "adskeeper.com",
+        "zergnet.com",
+        "infolinks.com",
+        "media.net",
+        "rubiconproject.com",
+        "pubmatic.com",
+        "openx.net",
+        "casalemedia.com",
+        "indexww.com",
+        "smartadserver.com",
+        "adform.net",
+        "33across.com",
+        "sharethrough.com",
+        "triplelift.com",
+        "3lift.com",
+        "gumgum.com",
+        "contextweb.com",
+        "bidswitch.net",
+        "adsrvr.org",
+        "yieldmo.com",
+        "lijit.com",
+        "sonobi.com",
+        "undertone.com",
+        "adroll.com",
+        "buysellads.com",
+        "buysellads.net",
+        "carbonads.com",
+        "carbonads.net",
+        "a-ads.com",
+        "bidvertiser.com",
+        "popads.net",
+        "popcash.net",
+        "popmyads.com",
+        "popunder.net",
+        "propellerads.com",
+        "propellerclick.com",
+        "onclickads.net",
+        "onclkds.com",
+        "onclckds.com",
+        "onclicka.com",
+        "onclasrv.com",
+        "monetag.com",
+        "adsterra.com",
+        "adsterratech.com",
+        "highperformanceformat.com",
+        "highperformancecpm.com",
+        "effectivegatecpm.com",
+        "profitablegatecpm.com",
+        "effectiveratecpm.com",
+        "clickadu.com",
+        "hilltopads.net",
+        "hilltopads.com",
+        "adcash.com",
+        "admaven.com",
+        "ad-maven.com",
+        "exoclick.com",
+        "juicyads.com",
+        "trafficfactory.biz",
+        "trafficstars.com",
+        "plugrush.com",
+        "ero-advertising.com",
+        "adspyglass.com",
+        "clickaine.com",
+        "galaksion.com",
+        "doubleclick.net",
+        "googleadservices.com",
+        "googlesyndication.com",
+        "adnxs.com",
+        "zedo.com"
+      ],
+      "domainType": "thirdParty",
+      "excludedInitiatorDomains": [
+        "youtube.com",
+        "youtube-nocookie.com"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/ima-stub.js"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://imasdk\\.googleapis\\.com/js/sdkloader/ima3(_debug)?\\.js",
+      "resourceTypes": [
+        "script"
+      ],
+      "excludedInitiatorDomains": [
+        "youtube.com",
+        "youtube-nocookie.com"
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 200,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "regexFilter": "^https?://[^/]+/[a-zA-Z0-9]*[a-z][A-Z][a-zA-Z0-9]*[0-9][a-zA-Z0-9]+/[0-9]{4,7}([?#]|$)",
+      "isUrlFilterCaseSensitive": true,
+      "resourceTypes": [
+        "script"
+      ],
+      "domainType": "thirdParty"
+    }
+  }
+]

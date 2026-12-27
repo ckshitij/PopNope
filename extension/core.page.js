@@ -35,6 +35,18 @@
     connatix.com primis.tech sekindo.com aniview.com adplayer.pro vidoomy.com vidazoo.com vdo.ai
     exosrv.com exdynsrv.com magsrv.com tsyndicate.com trafficjunky.net`);
 
+  // Companies that place banners and "sponsored" boxes on other websites.
+  const DISPLAY_AD_HOSTS = words(`
+    googletagservices.com adservice.google.com amazon-adsystem.com criteo.com criteo.net taboola.com outbrain.com
+    revcontent.com mgid.com adskeeper.com zergnet.com infolinks.com media.net rubiconproject.com pubmatic.com openx.net
+    casalemedia.com indexww.com smartadserver.com adform.net 33across.com sharethrough.com triplelift.com 3lift.com
+    gumgum.com contextweb.com bidswitch.net adsrvr.org yieldmo.com lijit.com sonobi.com undertone.com adroll.com
+    buysellads.com buysellads.net carbonads.com carbonads.net a-ads.com bidvertiser.com`);
+
+  // Pop-up networks change their domains daily, but not the shape of their script's
+  // address: /<mixed letters and digits>/<number>, such as /rUkM2F4aGosY/153701.
+  const AD_SCRIPT = '^https?://[^/]+/[a-zA-Z0-9]*[a-z][A-Z][a-zA-Z0-9]*[0-9][a-zA-Z0-9]+/[0-9]{4,7}([?#]|$)';
+
   // Sign-in, payment and share windows that sites legitimately open.
   const TRUSTED_HOSTS = words(`
     accounts.google.com appleid.apple.com login.microsoftonline.com login.live.com github.com gitlab.com
@@ -77,9 +89,10 @@
    * Should this new window be stopped? Returns a REASONS key, or '' to allow.
    *   kind     'link' = the user clicked a link; 'open' = a script asked for a window
    *   gesture  what the user last clicked (see readGesture), or null
+   *   noAddress the request came from a frame the page wrote itself (about:srcdoc, about:blank)
    *   docLevel the request came from a click handler covering the whole page
    */
-  function decide({ mode, kind, url, frameSite, topSite, gesture, allow, docLevel, maxAge = 5000, now = Date.now() }) {
+  function decide({ mode, kind, url, frameSite, topSite, gesture, allow, docLevel, noAddress, maxAge = 5000, now = Date.now() }) {
     if (mode === 'off') return '';
     const u = parse(url);
     const blank = !u || u.protocol === 'about:' || u.protocol === 'javascript:';
@@ -101,7 +114,7 @@
     if (mode === 'strict') return 'strict';
     if (own) return '';
     if (gesture.link) return 'mismatch';
-    if (frameSite !== topSite) return 'frame';
+    if (frameSite !== topSite || noAddress) return 'frame';
     if (!gesture.control) return 'not-a-button';
     if (docLevel) return 'page-wide';
     return '';
@@ -114,8 +127,11 @@
     const site = siteOf(u.hostname);
     if (site === topSite || (allow && allow.includes(site))) return '';
     if (inList(u.hostname, AD_HOSTS)) return 'ad-network';
-    if (gesture && gesture.opened && now - gesture.time < 3000 &&
-        !inList(u.hostname, TRUSTED_HOSTS)) return 'tab-under';
+    if (!gesture || now - gesture.time >= 3000 || inList(u.hostname, TRUSTED_HOSTS)) return '';
+    if (siteOfUrl(gesture.link) === site && !gesture.overlay) return ''; // the link that was clicked
+    if (gesture.opened) return 'tab-under';
+    // When a pop-up is refused, ad scripts often send this tab to the ad instead.
+    if (gesture.blocked || gesture.overlay || gesture.inFrame || (!gesture.control && !gesture.link)) return 'click-redirect';
     return '';
   }
 
@@ -125,7 +141,7 @@
   function readGesture(event) {
     const path = event.composedPath().filter((n) => n.nodeType === 1);
     const target = path[0];
-    const g = { time: Date.now(), link: '', control: false, overlay: false, opened: 0, menu: event.type === 'contextmenu' };
+    const g = { time: Date.now(), link: '', control: false, overlay: false, opened: 0, blocked: false, menu: event.type === 'contextmenu' };
     if (!target) return g;
     const area = innerWidth * innerHeight || 1;
     const share = (el) => { const r = el.getBoundingClientRect(); return (r.width * r.height) / area; };
@@ -153,7 +169,7 @@
     const same = (e) => {
       if (!e.isTrusted) return;
       const next = readGesture(e);
-      if (g && next.time - g.time < 1500) next.opened = g.opened; // still the same press
+      if (g && next.time - g.time < 1500) [next.opened, next.blocked] = [g.opened, g.blocked]; // still the same press
       g = next;
       onGesture?.(e, g);
     };
@@ -171,9 +187,10 @@
     'multiple': ['Extra pop-up blocked', 'One click tried to open more than one window.'],
     'strict': ['Pop-up blocked', 'Strict protection only lets links you click open new tabs.'],
     'mismatch': ['Misleading link blocked', 'You clicked a link to one website, but the page tried to open another.'],
-    'frame': ['Embedded pop-up blocked', 'Content embedded from another website tried to open a window.'],
+    'frame': ['Embedded pop-up blocked', 'Content embedded in the page tried to open a window.'],
     'not-a-button': ['Click hijack blocked', 'You clicked an ordinary part of the page, not a link or button.'],
     'page-wide': ['Click hijack blocked', 'The page was set up to open a window wherever you click.'],
+    'click-redirect': ['Redirect blocked', 'Your click was used to try to send this tab to another website.'],
     'tab-under': ['Redirect blocked', 'The page opened a new tab and tried to send this one to another website.'],
   };
   const ISSUES = {
@@ -191,29 +208,60 @@
     'resource': ['File failed to load', 'An image, script or style could not be loaded.'],
   };
 
+  // Stored under the name "video" since version 1.2, when only video ads were blocked.
   const VIDEO = {
+    'ad-file': ['Ad blocked', 'The page tried to load an ad from an advertising company.'],
     'video-ad': ['Video ad blocked', 'The page tried to load a video ad or an ad player.'],
     'video-sdk': ['Video ad player replaced', 'An empty stand-in took its place, so the video can start without ads.'],
   };
 
-  /** What kind of video ad file is this? Returns a VIDEO key or ''. */
-  function videoAd(url) {
+  const ADS = {
+    'ad-script': ['Pop-up ad script blocked', 'The page tried to load a script that opens pop-ups and shows ads over the page.'],
+    'ad-layer': ['Ad over the page removed', 'A box was placed on top of the page. These often show fake robot checks or fake close buttons.'],
+  };
+  // Signs that a box floating over the page is an ad. No single sign is enough:
+  // chat, cookie, sign-in and newsletter boxes each show some of them.
+  const LAYER_SIGNS = {
+    outside: 2,   // attached outside <body>, where a website's own code rarely puts things
+    topmost: 1,   // placed above practically everything else
+    uninvited: 1, // appeared without a click
+    frame: 1,     // its content is in a frame without an address, or from another website
+    opener: 1,    // that frame is specifically allowed to open new windows
+    lure: 3,      // asks for "Allow" to prove something or to continue
+  };
+  /** Is a box with these signs an ad? Needs a frame or a lure, so plain boxes are never touched. */
+  function isAdLayer(signs, mode) {
+    if (mode === 'off' || !(signs.frame || signs.lure)) return false;
+    let score = 0;
+    for (const [name, weight] of Object.entries(LAYER_SIGNS)) if (signs[name]) score += weight;
+    return score >= (mode === 'strict' ? 4 : 5);
+  }
+  /** "Click Allow if you are not a robot". Real checks and camera prompts never pair the two. */
+  const isLure = (text) => /\b(click|press|tap|hit)\b.{0,20}\ballow\b/i.test(text) &&
+    /\b(robot|human|captcha|to (watch|download|continue watching)|18\+|years old)/i.test(text);
+
+  /** Is this script from a pop-up network? */
+  const isAdScript = (url, topSite) => new RegExp(AD_SCRIPT).test(url) && siteOfUrl(url) !== topSite;
+
+  /** What kind of ad file is this? Returns a VIDEO key or ''. */
+  function adFile(url) {
     const u = parse(url);
     if (!isWeb(u)) return '';
     if (u.hostname === 'imasdk.googleapis.com') return /^\/js\/sdkloader\/ima3(_debug)?\.js/.test(u.pathname) ? 'video-sdk' : '';
-    return inList(u.hostname, VIDEO_AD_HOSTS) ? 'video-ad' : '';
+    if (inList(u.hostname, VIDEO_AD_HOSTS)) return 'video-ad';
+    return inList(u.hostname, AD_HOSTS) || inList(u.hostname, DISPLAY_AD_HOSTS) ? 'ad-file' : '';
   }
 
   /** Turn a stored record into { title, why, severity }. */
   function describe(item) {
     if (item.kind === 'security') { const [severity, title, why] = ISSUES[item.code]; return { severity, title, why }; }
-    const [title, why] = ({ error: ERRORS, video: VIDEO }[item.kind] ?? REASONS)[item.code];
+    const [title, why] = ({ error: ERRORS, video: VIDEO, ad: ADS }[item.kind] ?? REASONS)[item.code];
     return { title, why, severity: item.kind === 'error' ? 'low' : 'blocked' };
   }
 
   const api = Object.freeze({
     siteOf, siteOfUrl, parse, isWeb, cleanUrl, cleanText, decide, decideRedirect, trackGestures,
-    describe, videoAd, VIDEO, VIDEO_AD_HOSTS, REASONS, ISSUES, ERRORS, MODES: ['off', 'balanced', 'strict'],
+    describe, adFile, isAdLayer, isLure, isAdScript, AD_HOSTS, DISPLAY_AD_HOSTS, AD_SCRIPT, ADS, VIDEO, VIDEO_AD_HOSTS, REASONS, ISSUES, ERRORS, MODES: ['off', 'balanced', 'strict'],
   });
   Object.defineProperty(globalThis, '__popNopeCore', { value: api, configurable: true });
 })();

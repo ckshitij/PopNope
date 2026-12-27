@@ -16,14 +16,15 @@ You click Play and a strange tab opens. You click an empty part of the page and 
 WHAT IT STOPS
 • Pop-ups and hidden tabs that open when you click anywhere on a page
 • Invisible layers that catch your click
+• Fake robot checks and other ads laid over the page by pop-up networks
 • Links that say one thing and open another
 • Pages that send your current tab to an ad
-• Many video ads on news, blog and streaming sites
+• Many banners, sponsored boxes and video ads
 
 YOU ARE IN CONTROL
 • Turn PopNope on or off for each website with one switch
 • Choose Balanced for everyday browsing, or Strict for sites full of ads
-• Turn video ad blocking on or off for each website
+• Turn ad blocking on or off for each website
 • The number on the icon shows how much was blocked. Click it to see why, or to open something anyway
 
 SEE WHAT A PAGE IS DOING
@@ -38,7 +39,7 @@ PRIVATE BY DESIGN
 
 GOOD TO KNOW
 • Video ads on YouTube are not blocked, nor are ads that are part of the video itself, as on some live streams
-• Banner ads are not hidden
+• Ads from smaller companies, or served by the website itself, may still show
 • If a site does not work as expected, turn PopNope off for it with one click
 
 PopNope is an independent project and is not affiliated with Google or YouTube.
@@ -57,7 +58,7 @@ PopNope is an independent project and is not affiliated with Google or YouTube.
 **Single purpose**
 
 ```
-PopNope blocks unwanted ads that interrupt browsing: pop-ups, hijacked clicks, forced redirects and video ads. It shows the user what was blocked and any related security concerns or errors on the page.
+PopNope blocks unwanted ads that interrupt browsing: pop-ups, hijacked clicks, forced redirects, banners and video ads. It shows the user what was blocked and any related security concerns or errors on the page.
 ```
 
 **Why each permission is needed**
@@ -74,7 +75,7 @@ Detects when a page opens a new tab or window, and which page opened it, so that
 
 declarativeNetRequest
 ```
-Blocks requests to known video ad companies with a static rule list. One dynamic rule exempts websites where the user turned this off. One rule replaces Google's IMA ad script with an empty stand-in included in the extension, so that video players continue without an ad.
+Blocks scripts from pop-up networks and requests to known ad companies with a static rule list. Two dynamic rules exempt websites where the user turned this off. One rule replaces Google's IMA ad script with an empty stand-in included in the extension, so that video players continue without an ad.
 ```
 
 Host permissions (http://*/*, https://*/*)
